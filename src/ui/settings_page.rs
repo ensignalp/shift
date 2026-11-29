@@ -251,6 +251,14 @@ pub fn present(parent: &gtk4::ApplicationWindow, csd: bool, apply: Rc<dyn Fn()>)
     body.append(&stack);
     win.set_child(Some(&body));
 
+    // Debug aid: SHIFT_SETTINGS_TAB=files|transfers|about
+    if let Ok(t) = std::env::var("SHIFT_SETTINGS_TAB") {
+        if let Some(i) = names.iter().position(|n| *n == t) {
+            if let Some(b) = tabs.observe_children().item(i as u32).and_downcast::<gtk4::ToggleButton>() {
+                b.set_active(true);
+            }
+        }
+    }
     let esc = gtk4::EventControllerKey::new();
     let w = win.clone();
     esc.connect_key_pressed(move |_, key, _, _| {

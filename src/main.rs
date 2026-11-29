@@ -910,6 +910,11 @@ fn build_ui(app: &gtk4::Application) {
                             }
                         }
                         nav_files.set_active(true);
+                        if let Ok(which) = std::env::var("SHIFT_DEBUG_MENU") {
+                            let pane = if which.starts_with("remote") { Rc::clone(&rp) } else { Rc::clone(&lp) };
+                            let more = which.ends_with("more");
+                            glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || pane.debug_menu(more));
+                        }
                         // Debug aid: exercise the same transfer paths a drop uses.
                         if let Ok(p) = std::env::var("SHIFT_DEBUG_UPLOAD") {
                             dbg_up(vec![PathBuf::from(p)], dir.clone());
@@ -1354,6 +1359,37 @@ fn debug_snapshot(window: &gtk4::ApplicationWindow, path: String) {
                 while let Some(ch) = c { dump(&ch, depth + 1, root); c = ch.next_sibling(); }
             }
             dump(window.upcast_ref(), 0, window.upcast_ref());
+        }
+        // Open popovers (menus) are rendered too: <path>.menu.png
+        fn popovers(w: &gtk4::Widget, out: &mut Vec<gtk4::Popover>) {
+            if let Ok(p) = w.clone().downcast::<gtk4::Popover>() {
+                if p.is_visible() {
+                    out.push(p);
+                }
+            }
+            let mut c = w.first_child();
+            while let Some(ch) = c {
+                popovers(&ch, out);
+                c = ch.next_sibling();
+            }
+        }
+        let mut pops = Vec::new();
+        popovers(window.upcast_ref(), &mut pops);
+        for (i, p) in pops.iter().enumerate() {
+            if std::env::var_os("SHIFT_DUMP_TREE").is_some() {
+                fn states(w: &gtk4::Widget, d: usize) {
+                    eprintln!("{}{} {:?}", "  ".repeat(d), w.type_().name(), w.state_flags());
+                    let mut c = w.first_child();
+                    while let Some(ch) = c { states(&ch, d + 1); c = ch.next_sibling(); }
+                }
+                states(p.upcast_ref(), 0);
+            }
+            let paintable = gtk4::WidgetPaintable::new(Some(p));
+            let snap = gtk4::Snapshot::new();
+            paintable.snapshot(&snap, p.width() as f64, p.height() as f64);
+            if let (Some(node), Some(renderer)) = (snap.to_node(), p.native().and_then(|n| n.renderer())) {
+                let _ = renderer.render_texture(&node, None).save_to_png(format!("{}.menu{}.png", path, i));
+            }
         }
         let mut wins: Vec<gtk4::Window> = vec![window.clone().upcast()];
         let tops = gtk4::Window::list_toplevels();

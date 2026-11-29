@@ -5,11 +5,11 @@
 //! Drag and drop: rows can be dragged to the other pane (upload/download),
 //! onto a folder row (into that folder), and files from the desktop's file
 //! manager can be dropped onto the remote pane.
-#![allow(deprecated)] // GtkTreeView: still the fastest plain-GTK table for this.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
+use glib::BoxedAnyObject;
 use gtk4::prelude::*;
 
 use crate::models::FileItem;
@@ -49,22 +49,12 @@ thread_local! {
     static DRAGGED: RefCell<Option<(PaneKind, Vec<FileItem>)>> = const { RefCell::new(None) };
 }
 
-// ListStore columns
-const C_NAME: u32 = 0;
-const C_SIZE: u32 = 1;
-const C_PERMS: u32 = 2;
-const C_DATE: u32 = 3;
-const C_ICON: u32 = 4;
-const C_DIR: u32 = 5;
-const C_PATH: u32 = 6;
-const C_RAW: u32 = 7;
-const C_MTIME: u32 = 8;
-
 pub struct FilePane {
     pub kind: PaneKind,
     pub root: gtk4::Box,
-    store: gtk4::ListStore,
-    tree: gtk4::TreeView,
+    model: gio::ListStore,
+    selection: gtk4::MultiSelection,
+    view: gtk4::ColumnView,
     path_box: gtk4::Box,
     toolbar: gtk4::Box,
     search: gtk4::SearchEntry,
@@ -73,12 +63,11 @@ pub struct FilePane {
     btn_fwd: gtk4::Button,
     btn_up: gtk4::Button,
     btn_transfer: gtk4::Button,
-    hidden_check: gtk4::CheckButton,
+    hidden_switch: gtk4::Switch,
     stack: gtk4::Stack,
     pub placeholder_button: gtk4::Button,
     subtitle: gtk4::Label,
     footer: gtk4::Label,
-    cells: Vec<gtk4::CellRenderer>,
     current: RefCell<String>,
     back: RefCell<Vec<String>>,
     fwd: RefCell<Vec<String>>,
@@ -214,19 +203,23 @@ impl FilePane {
             .css_classes(["flat"])
             .valign(gtk4::Align::Center)
             .build();
-        let more_box = gtk4::Box::builder().orientation(gtk4::Orientation::Vertical).spacing(2)
-            .margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).build();
-        let more_pop = gtk4::Popover::builder().child(&more_box).has_arrow(false).build();
-        more.set_popover(Some(&more_pop));
-        let mi_new = menu_button(icons::FOLDER_NEW, "Yeni klasör", false);
-        more_box.append(&mi_new);
-        let mi_open_fm = menu_button(icons::OPEN_EXTERNAL, "Dosya yöneticisinde aç", false);
-        if local {
-            more_box.append(&mi_open_fm);
+        let more_menu = Menu::new();
+        more.set_popover(Some(&more_menu.pop));
+        let hidden_switch = gtk4::Switch::builder().valign(gtk4::Align::Center).build();
+        let more_me: Rc<RefCell<Weak<FilePane>>> = Rc::new(RefCell::new(Weak::new()));
+        {
+            let me = Rc::clone(&more_me);
+            let m = Rc::clone(&me);
+            more_menu.item(icons::FOLDER_NEW, "Yeni klasör", None, false, move || with(&m.borrow(), |p| (p.cb.new_folder)(p.current())));
+            let m = Rc::clone(&me);
+            more_menu.item(icons::REFRESH, "Yenile", Some("F5"), false, move || with(&m.borrow(), |p| p.refresh()));
+            if local {
+                let m = Rc::clone(&me);
+                more_menu.item(icons::OPEN_EXTERNAL, "Dosya yöneticisinde aç", None, false, move || with(&m.borrow(), |p| open_in_file_manager(&p.current())));
+            }
+            more_menu.separator();
+            more_menu.switch_row(icons::SHOW_HIDDEN, "Gizli dosyalar", &hidden_switch);
         }
-        more_box.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-        let hidden_check = gtk4::CheckButton::builder().label("Gizli dosyaları göster").margin_start(6).margin_end(6).build();
-        more_box.append(&hidden_check);
         toolbar.append(&more);
         root.append(&toolbar);
 
@@ -236,54 +229,110 @@ impl FilePane {
         let search_rev = gtk4::Revealer::builder().child(&search_box).transition_type(gtk4::RevealerTransitionType::SlideDown).build();
         root.append(&search_rev);
 
-        // --- table
-        let store = gtk4::ListStore::new(&[
-            glib::Type::STRING, glib::Type::STRING, glib::Type::STRING, glib::Type::STRING,
-            glib::Type::STRING, glib::Type::BOOL, glib::Type::STRING, glib::Type::U64, glib::Type::I64,
-        ]);
-        let tree = gtk4::TreeView::builder()
-            .model(&store)
-            .headers_visible(true)
-            .enable_search(false)
-            .css_classes(["data-table"])
+        // --- table (GtkColumnView: one widget per row, so rows can be
+        // rounded, animated and carry a click-to-select check)
+        let model = gio::ListStore::new::<BoxedAnyObject>();
+        let selection = gtk4::MultiSelection::new(Some(model.clone()));
+        let view = gtk4::ColumnView::builder()
+            .model(&selection)
+            .show_row_separators(false)
+            .show_column_separators(false)
+            .enable_rubberband(true)
+            .reorderable(false)
+            .css_classes(["file-table"])
             .build();
-        tree.selection().set_mode(gtk4::SelectionMode::Multiple);
-        let mut cells: Vec<gtk4::CellRenderer> = Vec::new();
 
-        let col_name = gtk4::TreeViewColumn::builder().title("Ad").expand(true).resizable(true).build();
-        let pix = gtk4::CellRendererPixbuf::new();
-        col_name.pack_start(&pix, false);
-        col_name.add_attribute(&pix, "icon-name", C_ICON as i32);
-        let name_cell = gtk4::CellRendererText::builder().ellipsize(gtk4::pango::EllipsizeMode::Middle).build();
-        col_name.pack_start(&name_cell, true);
-        col_name.add_attribute(&name_cell, "text", C_NAME as i32);
-        tree.append_column(&col_name);
-        cells.push(pix.upcast());
-        cells.push(name_cell.upcast());
+        // Name column: select-circle + icon + name
+        let name_factory = gtk4::SignalListItemFactory::new();
+        let sel_c = selection.clone();
+        name_factory.connect_setup(move |_, obj| {
+            let li = obj.downcast_ref::<gtk4::ListItem>().expect("ListItem");
+            let row = gtk4::Box::builder().orientation(gtk4::Orientation::Horizontal).spacing(10).css_classes(["name-cell"]).build();
+            let check = gtk4::CheckButton::builder().css_classes(["row-check"]).valign(gtk4::Align::Center).tooltip_text("Seç").build();
+            let img = gtk4::Image::new();
+            img.add_css_class("file-icon");
+            let lbl = gtk4::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk4::pango::EllipsizeMode::Middle).build();
+            row.append(&check);
+            row.append(&img);
+            row.append(&lbl);
+            li.set_child(Some(&row));
+            // Click-to-select: the circle adds/removes this row without
+            // touching the rest of the selection.
+            let guard = Rc::new(Cell::new(false));
+            let (g, liw, sel) = (Rc::clone(&guard), li.downgrade(), sel_c.clone());
+            check.connect_toggled(move |c| {
+                if g.get() {
+                    return;
+                }
+                if let Some(li) = liw.upgrade() {
+                    let pos = li.position();
+                    if c.is_active() {
+                        sel.select_item(pos, false);
+                    } else {
+                        sel.unselect_item(pos);
+                    }
+                }
+            });
+            let (g, c) = (Rc::clone(&guard), check.clone());
+            li.connect_selected_notify(move |li| {
+                g.set(true);
+                c.set_active(li.is_selected());
+                g.set(false);
+                if let Some(row) = c.parent() {
+                    if li.is_selected() { row.add_css_class("selected"); } else { row.remove_css_class("selected"); }
+                }
+            });
+        });
+        name_factory.connect_bind(|_, obj| {
+            let li = obj.downcast_ref::<gtk4::ListItem>().expect("ListItem");
+            let Some(it) = li.item().and_downcast::<BoxedAnyObject>() else { return };
+            let it = it.borrow::<FileItem>();
+            let row = li.child().and_downcast::<gtk4::Box>().expect("row");
+            row.set_widget_name(&format!("pos:{}", li.position()));
+            let check = row.first_child().and_downcast::<gtk4::CheckButton>().expect("check");
+            let img = check.next_sibling().and_downcast::<gtk4::Image>().expect("img");
+            let lbl = img.next_sibling().and_downcast::<gtk4::Label>().expect("lbl");
+            let up = it.name == "..";
+            check.set_opacity(if up { 0.0 } else { 1.0 });
+            check.set_sensitive(!up);
+            check.set_active(li.is_selected());
+            img.set_icon_name(Some(if up { icons::pick(icons::UP) } else if it.is_dir { icons::pick(icons::FOLDER) } else { file_icon(&it.name) }));
+            if it.is_dir { img.add_css_class("folder"); } else { img.remove_css_class("folder"); }
+            lbl.set_text(if up { "Üst klasör" } else { &it.name });
+            if up { lbl.add_css_class("dim"); } else { lbl.remove_css_class("dim"); }
+        });
+        let col_name = gtk4::ColumnViewColumn::builder().title("Ad").factory(&name_factory).expand(true).resizable(true).build();
+        view.append_column(&col_name);
 
-        let text_col = |title: &str, col: u32, width: i32, xalign: f32, mono: bool| {
-            let c = gtk4::TreeViewColumn::builder().title(title).fixed_width(width).resizable(true).build();
-            let cell = gtk4::CellRendererText::builder().xalign(xalign).build();
-            if mono {
-                cell.set_family(Some("monospace"));
-            }
-            c.pack_start(&cell, true);
-            c.add_attribute(&cell, "text", col as i32);
-            (c, cell)
+        let text_col = |title: &str, width: i32, xalign: f32, classes: &'static [&'static str], text: fn(&FileItem) -> String| {
+            let f = gtk4::SignalListItemFactory::new();
+            f.connect_setup(move |_, obj| {
+                let li = obj.downcast_ref::<gtk4::ListItem>().expect("ListItem");
+                let l = gtk4::Label::builder().xalign(xalign).css_classes(classes.to_vec()).build();
+                li.set_child(Some(&l));
+            });
+            f.connect_bind(move |_, obj| {
+                let li = obj.downcast_ref::<gtk4::ListItem>().expect("ListItem");
+                let Some(it) = li.item().and_downcast::<BoxedAnyObject>() else { return };
+                let it = it.borrow::<FileItem>();
+                if let Some(l) = li.child().and_downcast::<gtk4::Label>() {
+                    l.set_text(&if it.name == ".." { String::new() } else { text(&it) });
+                }
+            });
+            gtk4::ColumnViewColumn::builder().title(title).factory(&f).fixed_width(width).resizable(true).build()
         };
-        let (col_size, size_cell) = text_col("Boyut", C_SIZE, 84, 1.0, false);
-        tree.append_column(&col_size);
-        cells.push(size_cell.upcast());
-        let (col_date, date_cell) = text_col("Değiştirilme", C_DATE, 128, 0.0, false);
-        tree.append_column(&col_date);
-        cells.push(date_cell.upcast());
+        view.append_column(&text_col("Boyut", 72, 1.0, &["dim", "numeric"], |it| if it.is_dir { "—".into() } else { format_size(it.size) }));
+        view.append_column(&text_col("Değiştirilme", 118, 0.0, &["dim", "numeric"], |it| {
+            chrono::DateTime::from_timestamp(it.modified_time, 0)
+                .filter(|_| it.modified_time > 0)
+                .map(|dt| dt.with_timezone(&chrono::Local).format("%d.%m.%y %H:%M").to_string())
+                .unwrap_or_default()
+        }));
         if !local {
-            let (col_perms, perms_cell) = text_col("İzinler", C_PERMS, 96, 0.0, true);
-            tree.append_column(&col_perms);
-            cells.push(perms_cell.upcast());
+            view.append_column(&text_col("İzinler", 106, 0.0, &["dim", "mono"], |it| it.permissions.clone()));
         }
 
-        let scrolled = gtk4::ScrolledWindow::builder().vexpand(true).hexpand(true).child(&tree).build();
+        let scrolled = gtk4::ScrolledWindow::builder().vexpand(true).hexpand(true).child(&view).build();
         let stack = gtk4::Stack::builder().vexpand(true).transition_type(gtk4::StackTransitionType::Crossfade).build();
         stack.add_named(&scrolled, Some("list"));
 
@@ -310,8 +359,9 @@ impl FilePane {
         let pane = Rc::new(Self {
             kind,
             root,
-            store,
-            tree: tree.clone(),
+            model,
+            selection: selection.clone(),
+            view: view.clone(),
             path_box,
             toolbar: toolbar.clone(),
             search: search.clone(),
@@ -320,12 +370,11 @@ impl FilePane {
             btn_fwd: btn_fwd.clone(),
             btn_up: btn_up.clone(),
             btn_transfer: btn_transfer.clone(),
-            hidden_check: hidden_check.clone(),
+            hidden_switch: hidden_switch.clone(),
             stack,
             placeholder_button,
             subtitle,
             footer,
-            cells,
             current: RefCell::new(String::new()),
             back: RefCell::new(Vec::new()),
             fwd: RefCell::new(Vec::new()),
@@ -336,6 +385,7 @@ impl FilePane {
             cb,
         });
         *pane.me.borrow_mut() = Rc::downgrade(&pane);
+        *more_me.borrow_mut() = Rc::downgrade(&pane);
         if !local {
             pane.stack.set_visible_child_name("placeholder");
             pane.toolbar.set_sensitive(false);
@@ -373,30 +423,17 @@ impl FilePane {
         search.connect_search_changed(move |_| with(&w, |p| p.populate()));
 
         let w = Rc::downgrade(&pane);
-        hidden_check.connect_toggled(move |c| with(&w, |p| {
+        hidden_switch.connect_active_notify(move |c| with(&w, |p| {
             p.show_hidden.set(c.is_active());
             p.populate();
         }));
-        let (w, mp) = (Rc::downgrade(&pane), more_pop.clone());
-        mi_new.connect_clicked(move |_| {
-            mp.popdown();
-            with(&w, |p| (p.cb.new_folder)(p.current()));
-        });
-        let (w, mp) = (Rc::downgrade(&pane), more_pop.clone());
-        mi_open_fm.connect_clicked(move |_| {
-            mp.popdown();
-            with(&w, |p| {
-                let uri = gio::File::for_path(p.current()).uri();
-                let _ = gio::AppInfo::launch_default_for_uri(&uri, gio::AppLaunchContext::NONE);
-            });
-        });
 
         let w = Rc::downgrade(&pane);
-        tree.selection().connect_changed(move |_| with(&w, |p| p.update_footer()));
+        selection.connect_selection_changed(move |_, _, _| with(&w, |p| p.update_footer()));
 
         let w = Rc::downgrade(&pane);
-        tree.connect_row_activated(move |_, path, _| with(&w, |p| {
-            if let Some(item) = p.item_at(path) {
+        view.connect_activate(move |_, pos| with(&w, |p| {
+            if let Some(item) = p.item(pos) {
                 p.activate(item);
             }
         }));
@@ -419,7 +456,7 @@ impl FilePane {
     }
 
     pub fn set_show_hidden(&self, on: bool) {
-        self.hidden_check.set_active(on);
+        self.hidden_switch.set_active(on);
     }
 
     /// Remote pane: whether a server is connected. Local pane: whether
@@ -433,7 +470,7 @@ impl FilePane {
         self.stack.set_visible_child_name(if connected { "list" } else { "placeholder" });
         self.toolbar.set_sensitive(connected);
         if !connected {
-            self.store.clear();
+            self.model.remove_all();
             self.items.borrow_mut().clear();
             self.current.borrow_mut().clear();
             self.reset_history();
@@ -452,11 +489,11 @@ impl FilePane {
     }
 
     pub fn set_compact(&self, compact: bool) {
-        let pad = if compact { 1 } else { 5 };
-        for c in &self.cells {
-            c.set_padding(4, pad);
+        if compact {
+            self.view.add_css_class("compact");
+        } else {
+            self.view.remove_css_class("compact");
         }
-        self.tree.columns_autosize();
     }
 
     pub fn set_items(&self, path: &str, items: Vec<FileItem>) {
@@ -526,16 +563,8 @@ impl FilePane {
 
     // ------------------------------------------------------------ table
 
-    fn item_at(&self, path: &gtk4::TreePath) -> Option<FileItem> {
-        let iter = self.store.iter(path)?;
-        Some(FileItem {
-            name: self.store.get(&iter, C_NAME as i32),
-            is_dir: self.store.get(&iter, C_DIR as i32),
-            size: self.store.get(&iter, C_RAW as i32),
-            modified_time: self.store.get(&iter, C_MTIME as i32),
-            permissions: self.store.get(&iter, C_PERMS as i32),
-            path: self.store.get(&iter, C_PATH as i32),
-        })
+    fn item(&self, pos: u32) -> Option<FileItem> {
+        self.model.item(pos).and_downcast::<BoxedAnyObject>().map(|b| b.borrow::<FileItem>().clone())
     }
 
     pub fn items_named(&self, name: &str) -> Vec<FileItem> {
@@ -543,36 +572,58 @@ impl FilePane {
     }
 
     pub fn selected_items(&self) -> Vec<FileItem> {
-        let (paths, _) = self.tree.selection().selected_rows();
-        paths.iter().filter_map(|p| self.item_at(p)).filter(|i| i.name != "..").collect()
+        let set = self.selection.selection();
+        let mut out = Vec::new();
+        if let Some((iter, first)) = gtk4::BitsetIter::init_first(&set) {
+            for pos in std::iter::once(first).chain(iter) {
+                if let Some(it) = self.item(pos) {
+                    if it.name != ".." {
+                        out.push(it);
+                    }
+                }
+            }
+        }
+        out
     }
 
-    /// Tree path under widget coordinates (x, y).
-    fn path_at(&self, x: f64, y: f64) -> Option<gtk4::TreePath> {
-        let (bx, by) = self.tree.convert_widget_to_bin_window_coords(x as i32, y as i32);
-        self.tree.path_at_pos(bx, by).and_then(|(p, _, _, _)| p)
+    /// Row position under view coordinates (x, y).
+    fn pos_at(&self, x: f64, y: f64) -> Option<u32> {
+        let hit = self.view.pick(x, y, gtk4::PickFlags::DEFAULT)?;
+        // Climb to the row widget, then find the name cell that carries "pos:N".
+        let mut w = Some(hit);
+        while let Some(cur) = w {
+            if cur.css_name() == "row" {
+                return find_pos(&cur);
+            }
+            if cur == *self.view.upcast_ref::<gtk4::Widget>() {
+                return None;
+            }
+            w = cur.parent();
+        }
+        None
     }
 
     /// Selects the row under the pointer unless it is already part of the selection.
-    fn select_under(&self, x: f64, y: f64) -> Option<gtk4::TreePath> {
-        let path = self.path_at(x, y)?;
-        let sel = self.tree.selection();
-        if !sel.path_is_selected(&path) {
-            sel.unselect_all();
-            sel.select_path(&path);
+    fn select_under(&self, x: f64, y: f64) -> Option<u32> {
+        let pos = self.pos_at(x, y)?;
+        if !self.selection.is_selected(pos) {
+            self.selection.select_item(pos, true);
         }
-        Some(path)
+        Some(pos)
     }
 
     pub fn populate(&self) {
-        self.store.clear();
         let cur = self.current();
+        let mut rows: Vec<BoxedAnyObject> = Vec::new();
         if cur != "/" && !cur.is_empty() {
-            self.store.insert_with_values(None, &[
-                (C_NAME, &".."), (C_SIZE, &""), (C_PERMS, &""), (C_DATE, &""),
-                (C_ICON, &icons::pick(icons::UP)), (C_DIR, &true), (C_PATH, &parent_path(&cur)),
-                (C_RAW, &0u64), (C_MTIME, &0i64),
-            ]);
+            rows.push(BoxedAnyObject::new(FileItem {
+                name: "..".into(),
+                is_dir: true,
+                size: 0,
+                modified_time: 0,
+                permissions: String::new(),
+                path: parent_path(&cur),
+            }));
         }
         let query = self.search.text().to_lowercase();
         let show_hidden = self.show_hidden.get();
@@ -585,18 +636,9 @@ impl FilePane {
             .cloned()
             .collect();
         items.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-        for it in &items {
-            let size = if it.is_dir { "—".to_string() } else { format_size(it.size) };
-            let icon = if it.is_dir { icons::pick(icons::FOLDER) } else { file_icon(&it.name) };
-            let date = chrono::DateTime::from_timestamp(it.modified_time, 0)
-                .filter(|_| it.modified_time > 0)
-                .map(|dt| dt.with_timezone(&chrono::Local).format("%d.%m.%Y %H:%M").to_string())
-                .unwrap_or_default();
-            self.store.insert_with_values(None, &[
-                (C_NAME, &it.name), (C_SIZE, &size), (C_PERMS, &it.permissions), (C_DATE, &date),
-                (C_ICON, &icon), (C_DIR, &it.is_dir), (C_PATH, &it.path), (C_RAW, &it.size), (C_MTIME, &it.modified_time),
-            ]);
-        }
+        rows.extend(items.into_iter().map(BoxedAnyObject::new));
+        self.model.remove_all();
+        self.model.extend_from_slice(&rows);
         self.update_footer();
     }
 
@@ -675,81 +717,93 @@ impl FilePane {
             g.set_state(gtk4::EventSequenceState::Claimed);
             let on_row = p.select_under(x, y).is_some();
             if !on_row {
-                p.tree.selection().unselect_all();
+                p.selection.unselect_all();
             }
             p.show_menu(x, y);
         }));
-        self.tree.add_controller(gesture);
+        self.view.add_controller(gesture);
     }
 
     fn show_menu(self: &Rc<Self>, x: f64, y: f64) {
         let local = self.kind == PaneKind::Local;
-        let pop = gtk4::Popover::builder().has_arrow(false).build();
-        pop.set_parent(&self.tree);
-        pop.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-        let menu = gtk4::Box::builder().orientation(gtk4::Orientation::Vertical).spacing(2)
-            .margin_top(6).margin_bottom(6).margin_start(6).margin_end(6).width_request(210).build();
-        pop.set_child(Some(&menu));
-        pop.connect_closed(|p| {
+        let menu = Menu::new();
+        menu.pop.set_parent(&self.view);
+        menu.pop.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+        menu.pop.connect_closed(|p| {
             let p = p.clone();
             glib::idle_add_local_once(move || p.unparent());
         });
 
-        let add = |icon: &[&'static str], label: &str, destructive: bool, f: Box<dyn Fn()>| {
-            let b = menu_button(icon, label, destructive);
-            let pc = pop.clone();
-            b.connect_clicked(move |_| {
-                pc.popdown();
-                f();
-            });
-            menu.append(&b);
-        };
-
         let sel = self.selected_items();
         if !sel.is_empty() {
+            // Header: what the menu acts on.
+            let (icon, title, sub) = match sel.as_slice() {
+                [one] => (
+                    if one.is_dir { icons::FOLDER } else { icons::FILE },
+                    one.name.clone(),
+                    if one.is_dir { "Klasör".to_string() } else { format_size(one.size) },
+                ),
+                many => {
+                    let bytes: u64 = many.iter().filter(|i| !i.is_dir).map(|i| i.size).sum();
+                    (icons::FILE, format!("{} öğe seçili", many.len()), if bytes > 0 { format_size(bytes) } else { String::new() })
+                }
+            };
+            menu.header(icon, &title, &sub);
             if sel.len() == 1 {
                 let item = sel[0].clone();
                 let w = Rc::downgrade(self);
-                let label = if item.is_dir { "Aç" } else if local { "Varsayılan uygulamayla aç" } else { "Aç (indir)" };
-                add(if item.is_dir { icons::FOLDER_OPEN } else { icons::OPEN_EXTERNAL }, label, false, Box::new(move || with(&w, |p| p.activate(item.clone()))));
+                let label = if item.is_dir { "Aç" } else if local { "Uygulamayla aç" } else { "Aç (indir)" };
+                menu.item(if item.is_dir { icons::FOLDER_OPEN } else { icons::OPEN_EXTERNAL }, label, Some("Enter"), false, move || with(&w, |p| p.activate(item.clone())));
             }
             if self.transfer_enabled.get() {
                 let w = Rc::downgrade(self);
                 let items = sel.clone();
-                let (icon, label) = if local { (icons::UPLOAD, "Sunucuya yükle") } else { (icons::DOWNLOAD, "Yerel klasöre indir") };
-                add(icon, label, false, Box::new(move || with(&w, |p| (p.cb.transfer)(items.clone()))));
+                let (icon, label) = if local { (icons::UPLOAD, "Sunucuya yükle") } else { (icons::DOWNLOAD, "Yerele indir") };
+                menu.item(icon, label, None, false, move || with(&w, |p| (p.cb.transfer)(items.clone())));
             }
+            menu.separator();
             if sel.len() == 1 {
                 let w = Rc::downgrade(self);
                 let item = sel[0].clone();
-                add(icons::RENAME, "Yeniden adlandır  (F2)", false, Box::new(move || with(&w, |p| (p.cb.rename)(item.clone()))));
+                menu.item(icons::RENAME, "Yeniden adlandır", Some("F2"), false, move || with(&w, |p| (p.cb.rename)(item.clone())));
             }
-            if local && sel.len() == 1 {
-                let path = sel[0].path.clone();
-                add(icons::COPY, "Yolu kopyala", false, Box::new(move || {
-                    if let Some(d) = gtk4::gdk::Display::default() {
-                        d.clipboard().set_text(&path);
-                    }
-                }));
-            }
-            menu.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
+            let paths = sel.iter().map(|i| i.path.clone()).collect::<Vec<_>>().join("\n");
+            menu.item(icons::COPY, if sel.len() == 1 { "Yolu kopyala" } else { "Yolları kopyala" }, None, false, move || {
+                if let Some(d) = gtk4::gdk::Display::default() {
+                    d.clipboard().set_text(&paths);
+                }
+            });
+            menu.separator();
             let w = Rc::downgrade(self);
             let items = sel.clone();
-            add(icons::DELETE, if local { "Çöp kutusuna taşı" } else { "Sil" }, true, Box::new(move || with(&w, |p| (p.cb.delete)(items.clone()))));
+            menu.item(icons::DELETE, if local { "Çöp kutusuna taşı" } else { "Sil" }, Some("Del"), true, move || with(&w, |p| (p.cb.delete)(items.clone())));
         } else {
             let w = Rc::downgrade(self);
-            add(icons::FOLDER_NEW, "Yeni klasör", false, Box::new(move || with(&w, |p| (p.cb.new_folder)(p.current()))));
+            menu.item(icons::FOLDER_NEW, "Yeni klasör", None, false, move || with(&w, |p| (p.cb.new_folder)(p.current())));
             let w = Rc::downgrade(self);
-            add(icons::REFRESH, "Yenile", false, Box::new(move || with(&w, |p| p.refresh())));
+            menu.item(icons::REFRESH, "Yenile", Some("F5"), false, move || with(&w, |p| p.refresh()));
+            let w = Rc::downgrade(self);
+            menu.item(icons::ADD, "Tümünü seç", Some("Ctrl+A"), false, move || with(&w, |p| { p.selection.select_all(); }));
             if local {
                 let w = Rc::downgrade(self);
-                add(icons::OPEN_EXTERNAL, "Dosya yöneticisinde aç", false, Box::new(move || with(&w, |p| {
-                    let uri = gio::File::for_path(p.current()).uri();
-                    let _ = gio::AppInfo::launch_default_for_uri(&uri, gio::AppLaunchContext::NONE);
-                })));
+                menu.item(icons::OPEN_EXTERNAL, "Dosya yöneticisinde aç", None, false, move || with(&w, |p| open_in_file_manager(&p.current())));
             }
         }
-        pop.popup();
+        menu.pop.popup();
+    }
+
+    /// Debug aid (SHIFT_DEBUG_MENU): select the first entry and open the
+    /// context menu, or the "more" menu with `more`.
+    pub fn debug_menu(self: &Rc<Self>, more: bool) {
+        if more {
+            if let Some(mb) = find_menubutton(self.toolbar.upcast_ref()) {
+                mb.popup();
+            }
+            return;
+        }
+        let first = if self.current() == "/" { 0 } else { 1 };
+        self.selection.select_item(first, true);
+        self.show_menu(120.0, 90.0);
     }
 
     fn install_keys(self: &Rc<Self>) {
@@ -822,7 +876,7 @@ impl FilePane {
             // Clear after the drop handler (same main-loop turn) has run.
             glib::idle_add_local_once(|| DRAGGED.with(|d| d.borrow_mut().take()).map(|_| ()).unwrap_or(()));
         });
-        self.tree.add_controller(source);
+        self.view.add_controller(source);
 
         // Accept drops.
         let target = gtk4::DropTarget::new(glib::Type::INVALID, gtk4::gdk::DragAction::COPY);
@@ -858,8 +912,8 @@ impl FilePane {
             // Dropped on a folder row: into that folder.
             let widget = t.widget();
             let mut dir = p.current();
-            if widget.as_ref() == Some(p.tree.upcast_ref()) {
-                if let Some(item) = p.path_at(x, y).and_then(|tp| p.item_at(&tp)) {
+            if widget.as_ref() == Some(p.view.upcast_ref()) {
+                if let Some(item) = p.pos_at(x, y).and_then(|pos| p.item(pos)) {
                     if item.is_dir && item.name != ".." {
                         dir = item.path;
                     }
@@ -886,7 +940,7 @@ impl FilePane {
             (p.cb.dropped)(DropSource::Pane(kind, items), dir);
             true
         });
-        self.tree.add_controller(target);
+        self.view.add_controller(target);
     }
 }
 
@@ -896,16 +950,119 @@ fn with(w: &Weak<FilePane>, f: impl FnOnce(&Rc<FilePane>)) {
     }
 }
 
-fn menu_button(icon: &[&'static str], label: &str, destructive: bool) -> gtk4::Button {
-    let b = gtk4::Button::builder().css_classes(["flat", "menu-item"]).build();
-    if destructive {
-        b.add_css_class("destructive");
+fn find_menubutton(w: &gtk4::Widget) -> Option<gtk4::MenuButton> {
+    if let Ok(m) = w.clone().downcast::<gtk4::MenuButton>() {
+        return Some(m);
     }
-    let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-    row.append(&gtk4::Image::from_icon_name(icons::pick(icon)));
-    row.append(&gtk4::Label::builder().label(label).xalign(0.0).hexpand(true).build());
-    b.set_child(Some(&row));
-    b
+    let mut c = w.first_child();
+    while let Some(ch) = c {
+        if let Some(m) = find_menubutton(&ch) {
+            return Some(m);
+        }
+        c = ch.next_sibling();
+    }
+    None
+}
+
+fn open_in_file_manager(dir: &str) {
+    let uri = gio::File::for_path(dir).uri();
+    let _ = gio::AppInfo::launch_default_for_uri(&uri, gio::AppLaunchContext::NONE);
+}
+
+/// Finds the "pos:N" marker the name cell sets on bind.
+fn find_pos(w: &gtk4::Widget) -> Option<u32> {
+    if let Some(n) = w.widget_name().strip_prefix("pos:") {
+        return n.parse().ok();
+    }
+    let mut c = w.first_child();
+    while let Some(ch) = c {
+        if let Some(p) = find_pos(&ch) {
+            return Some(p);
+        }
+        c = ch.next_sibling();
+    }
+    None
+}
+
+/// Shift's popover menu: icon tiles, shortcut hints, an optional header and
+/// switch rows, styled by `.shift-menu` in ui::theme.
+pub struct Menu {
+    pub pop: gtk4::Popover,
+    list: gtk4::Box,
+}
+
+impl Menu {
+    pub fn new() -> Self {
+        let list = gtk4::Box::builder().orientation(gtk4::Orientation::Vertical).spacing(1).width_request(236).build();
+        let pop = gtk4::Popover::builder().has_arrow(false).css_classes(["shift-menu"]).child(&list).build();
+        Self { pop, list }
+    }
+
+    pub fn header(&self, icon: &[&'static str], title: &str, subtitle: &str) {
+        let row = gtk4::Box::builder().orientation(gtk4::Orientation::Horizontal).spacing(10).css_classes(["menu-header"]).build();
+        let tile = gtk4::Box::builder().css_classes(["menu-header-icon"]).valign(gtk4::Align::Center).hexpand(false).build();
+        let img = gtk4::Image::from_icon_name(icons::pick(icon));
+        img.set_hexpand(true);
+        img.set_halign(gtk4::Align::Center);
+        tile.append(&img);
+        row.append(&tile);
+        let text = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        text.set_valign(gtk4::Align::Center);
+        text.append(&gtk4::Label::builder().label(title).xalign(0.0).max_width_chars(24).ellipsize(gtk4::pango::EllipsizeMode::Middle).css_classes(["heading"]).build());
+        if !subtitle.is_empty() {
+            text.append(&gtk4::Label::builder().label(subtitle).xalign(0.0).css_classes(["caption", "dim"]).build());
+        }
+        row.append(&text);
+        self.list.append(&row);
+        self.separator();
+    }
+
+    pub fn item(&self, icon: &[&'static str], label: &str, accel: Option<&str>, destructive: bool, f: impl Fn() + 'static) {
+        let b = gtk4::Button::builder().css_classes(["menu-item"]).build();
+        if destructive {
+            b.add_css_class("destructive");
+        }
+        let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+        let img = gtk4::Image::from_icon_name(icons::pick(icon));
+        img.add_css_class("menu-icon");
+        row.append(&img);
+        row.append(&gtk4::Label::builder().label(label).xalign(0.0).hexpand(true).build());
+        if let Some(a) = accel {
+            row.append(&gtk4::Label::builder().label(a).css_classes(["menu-accel"]).build());
+        }
+        b.set_child(Some(&row));
+        let pop = self.pop.clone();
+        b.connect_clicked(move |_| {
+            pop.popdown();
+            f();
+        });
+        self.list.append(&b);
+    }
+
+    pub fn switch_row(&self, icon: &[&'static str], label: &str, sw: &gtk4::Switch) {
+        let row = gtk4::Box::builder().orientation(gtk4::Orientation::Horizontal).spacing(10).css_classes(["menu-switch"]).build();
+        let img = gtk4::Image::from_icon_name(icons::pick(icon));
+        img.add_css_class("menu-icon");
+        row.append(&img);
+        row.append(&gtk4::Label::builder().label(label).xalign(0.0).hexpand(true).build());
+        row.append(sw);
+        // The whole row toggles the switch.
+        let click = gtk4::GestureClick::new();
+        let s = sw.clone();
+        click.connect_released(move |g, _, x, y| {
+            if let Some(w) = g.widget() {
+                if w.pick(x, y, gtk4::PickFlags::DEFAULT).map(|p| p.is_ancestor(&s) || p == *s.upcast_ref::<gtk4::Widget>()) != Some(true) {
+                    s.set_active(!s.is_active());
+                }
+            }
+        });
+        row.add_controller(click);
+        self.list.append(&row);
+    }
+
+    pub fn separator(&self) {
+        self.list.append(&gtk4::Separator::builder().css_classes(["menu-sep"]).build());
+    }
 }
 
 #[cfg(test)]

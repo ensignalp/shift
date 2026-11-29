@@ -24,7 +24,7 @@
 - **Sunucular** — kayıtlı sunucular kart ızgarasında; karta tıklayınca bağlanır. Protokole göre renkli simge (SFTP mavi, FTP turuncu, FTPS yeşil).
 - **Hızlı bağlantı** — üstteki çubuğa `sftp://root@192.168.1.10:22/var/www` gibi bir adres yazıp Enter. Protokol, kullanıcı, port ve başlangıç dizini adresten okunur; parola sorulur, istenirse sunucu kaydedilir.
 - **Sunucu düzenleyici** — sağdan kayarak açılan yüzen panel: etiket, adres, protokol, port, kullanıcı, parola, SSH anahtarı (veya `ssh-agent`) ve "Gelişmiş" bölümünde varsayılan dizinler, gizli dosya tercihi, FTP pasif/aktif modu, çakışma politikası (üzerine yaz/atla/yeniden adlandır) ve FTPS TLS sertifika seçeneği.
-- **Dosyalar (iki panel)** — solda **Yerel** (bilgisayarınız), sağda **Uzak** (sunucu). Dosya ve klasörleri paneller arasında **sürükleyip bırakarak** yükleyin/indirin; bir klasör satırının üstüne bırakılırsa o klasöre aktarılır. Dosya yöneticisinden sürüklenen dosyalar da uzak panele bırakılabilir. Her panelde geri/ileri/üst, tıklanabilir yol çubuğu, arama (`Ctrl+F`), yenileme (`F5`), çoklu seçim, gizli dosyalar, yeni klasör, yeniden adlandırma (`F2`), silme (`Delete`) ve sağ tık menüsü var. Klasörler içerikleriyle birlikte aktarılır. Yerelde silinenler çöp kutusuna gider.
+- **Dosyalar (iki panel)** — solda **Yerel** (bilgisayarınız), sağda **Uzak** (sunucu). Dosya ve klasörleri paneller arasında **sürükleyip bırakarak** yükleyin/indirin; bir klasör satırının üstüne bırakılırsa o klasöre aktarılır. Dosya yöneticisinden sürüklenen dosyalar da uzak panele bırakılabilir. Satırlar tek tıkla seçilir; satır başındaki daireye tıklayınca diğer seçimler korunarak satır eklenir/çıkarılır (click-to-select), boş alandan sürükleyerek kutu ile çoklu seçim yapılır, Ctrl/Shift+tık ve Ctrl+A da çalışır. Her panelde geri/ileri/üst, tıklanabilir yol çubuğu, arama (`Ctrl+F`), yenileme (`F5`), çoklu seçim, gizli dosyalar, yeni klasör, yeniden adlandırma (`F2`), silme (`Delete`) ve sağ tık menüsü var. Klasörler içerikleriyle birlikte aktarılır. Yerelde silinenler çöp kutusuna gider.
 - **Alt panel** — **Günlük** (renkli komut/yanıt kaydı) ve **Aktarımlar** (canlı ilerleme, hız, iptal) sekmeleri. Kenarından sürüklenerek yüksekliği ayarlanır, `Ctrl+J` veya etkin sekmeye tıklayınca kapanır; kapalıyken son günlük satırı durum çubuğu gibi görünür.
 - **Ayarlar** (`Ctrl+,`, modal pencere; Görünüm / Dosyalar / Aktarımlar / Hakkında sekmeleri) — tema, vurgu rengi (masaüstü veya 7 hazır renk), pencere köşe yarıçapı (köşeli/12/15 GNOME/18/20 px), yoğunluk (rahat/sıkı), başlık çubuğu stili, yerel başlangıç klasörü, yerel gizli dosyalar, silmeden önce sorma, aktarım bildirimi ve bitenleri otomatik temizleme. Pencere boyutu, panel yüksekliği ve iki panelin oranı hatırlanır.
 - **Tasarım** — yüzen kenar çubuğu ve alt panel, segmentli seçiciler, modern anahtarlar, yumuşak odak halkaları; sayfa geçişleri, panel/menü/bildirim açılışları ve kart hover'larında animasyon.
@@ -158,6 +158,9 @@ Arayüzü masaüstü olmadan kontrol etmek için ortam değişkenleri:
 | `SHIFT_DUMP_TREE=1` | Bileşen ağacını boyutlarıyla stderr'e yaz |
 | `SHIFT_DEBUG_UPLOAD=/yerel/yol` | Bağlanınca bu dosya/klasörü uzak dizine yükle (sürükle-bırakla aynı yol) |
 | `SHIFT_DEBUG_DOWNLOAD=ad` | Bağlanınca uzak dizindeki bu öğeyi yerel klasöre indir |
+| `SHIFT_DEBUG_MENU=local\|remote\|local-more\|remote-more` | Bağlanınca sağ tık veya "Diğer" menüsünü aç (snapshot `<yol>.menu0.png` olarak kaydeder) |
+| `SHIFT_SETTINGS_TAB=files` | Ayarlar penceresini bu sekmede aç |
+| `SHIFT_DEBUG=1` | CSS ayrıştırma hatalarını yaz |
 
 `SHIFT_SNAPSHOT` verildiğinde uygulama ayrı bir süreç olarak açılır, çalışan Shift'e devretmez.
 
@@ -177,4 +180,7 @@ Test: `cargo test`
 
 Shift'in kendi lisansı henüz belirlenmedi.
 
-Üçüncü parti: arayüz simgeleri [Phosphor Icons](https://phosphoricons.com) — MIT Lisansı, bkz. `data/icons/shift/LICENSE-phosphor`.
+Üçüncü parti:
+
+- Arayüz simgeleri [Phosphor Icons](https://phosphoricons.com) — MIT Lisansı, bkz. `data/icons/shift/LICENSE-phosphor`.
+- Anahtar (switch) tasarımı [Uiverse.io — vinodjangid07/moody-rabbit-65](https://uiverse.io/vinodjangid07/moody-rabbit-65) — MIT Lisansı, Copyright (c) vinodjangid07 (Vinod Jangid); GTK'ya uyarlanmış hali `src/ui/theme.rs` içinde.

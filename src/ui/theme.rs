@@ -362,7 +362,6 @@ progressbar.transfer-progress progress {
 
 /* ---- window content / page chrome ---- */
 .window-content { background-color: @shift_bg; }
-.files-header { padding: 0 2px; }
 .files-header .server-chip {
     background-color: @shift_card;
     border: 1px solid @shift_border;
@@ -537,29 +536,38 @@ dropdown popover listview > row image { color: @shift_accent; }
 .segmented.tabs > button { padding: 4px 16px; }
 
 /* ---- switches & checks ---- */
+/* From Uiverse.io by vinodjangid07 - https://uiverse.io/vinodjangid07/moody-rabbit-65
+   MIT License, Copyright (c) vinodjangid07 (Vinod Jangid)
+   Adapted to GtkSwitch: `.toggleSwitch` is the `switch` node (50x30 track),
+   `::after` is `switch > slider` (10px knob with a 5px white ring, filled
+   when checked). GTK moves the knob itself; colours and timing are kept. */
 window.shift switch, .shift-dialog switch {
-    min-width: 42px;
-    min-height: 24px;
-    padding: 2px;
-    border-radius: 999px;
+    min-width: 40px;
+    min-height: 20px;
+    padding: 5px;
+    border-radius: 20px;
     border: none;
-    background-color: alpha(@shift_text, 0.16);
+    outline: none;
+    background-color: rgb(82, 82, 82);
     background-image: none;
     box-shadow: none;
-    transition: background-color 220ms ease;
+    transition: background-color 200ms;
 }
-window.shift switch:checked, .shift-dialog switch:checked { background-color: @shift_accent; }
+window.shift switch:checked, .shift-dialog switch:checked { background-color: rgb(148, 118, 255); }
 window.shift switch > slider, .shift-dialog switch > slider {
-    min-width: 20px;
-    min-height: 20px;
+    min-width: 10px;
+    min-height: 10px;
     margin: 0;
-    border-radius: 999px;
-    border: none;
-    background-color: white;
+    border-radius: 50%;
+    border: 5px solid white;
+    background-color: transparent;
     background-image: none;
-    box-shadow: 0 1px 3px alpha(black, 0.30);
+    box-shadow: 5px 2px 7px rgba(8, 8, 8, 0.26);
+    transition: background-color 200ms;
 }
-window.shift switch image, .shift-dialog switch image { color: transparent; }
+window.shift switch:checked > slider, .shift-dialog switch:checked > slider { background-color: white; }
+window.shift switch image, .shift-dialog switch image { color: transparent; opacity: 0; }
+window.shift switch:focus-visible, .shift-dialog switch:focus-visible { box-shadow: 0 0 0 3px alpha(rgb(148, 118, 255), 0.35); }
 window.shift check, .shift-dialog check {
     border-radius: 6px;
     border: 1.5px solid alpha(@shift_text, 0.30);
@@ -580,6 +588,119 @@ button.disclosure:checked image.chevron { transform: rotate(90deg); }
 /* ---- settings dialog ---- */
 .settings-dialog headerbar { min-height: 46px; }
 .kbd { font-size: 0.78em; opacity: 0.7; }
+
+/* ---- page header (floating bar) ---- */
+.files-header {
+    background-color: @shift_sidebar;
+    border: 1px solid @shift_border;
+    border-radius: 16px;
+    padding: 8px 8px 8px 16px;
+    box-shadow: 0 6px 22px alpha(black, 0.10);
+}
+.files-header .page-title { font-size: 1.2em; }
+
+/* ---- menus (context + more) ---- */
+popover.shift-menu > contents { padding: 6px; border-radius: 14px; min-width: 236px; }
+.shift-menu button.menu-item {
+    background: none;
+    border: none;
+    box-shadow: none;
+    border-radius: 9px;
+    padding: 7px 10px;
+    min-height: 22px;
+    font-weight: 500;
+    color: @shift_text;
+}
+.shift-menu button.menu-item:hover { background-color: alpha(@shift_accent, 0.12); }
+popover.shift-menu button.menu-item:focus-visible, popover.shift-menu button.menu-item:focus { box-shadow: none; outline: 0 solid transparent; background-color: alpha(@shift_accent, 0.10); }
+.shift-menu button.menu-item:hover .menu-icon { color: @shift_accent; }
+.shift-menu .menu-icon { color: @shift_sub; -gtk-icon-size: 16px; transition: color 140ms ease; }
+.shift-menu .menu-accel {
+    font-size: 0.78em;
+    font-weight: 600;
+    color: @shift_sub;
+    background-color: @shift_chip;
+    border-radius: 6px;
+    padding: 1px 6px;
+}
+.shift-menu button.menu-item.destructive, .shift-menu button.menu-item.destructive .menu-icon { color: @shift_danger; }
+.shift-menu button.menu-item.destructive:hover { background-color: alpha(@shift_danger, 0.12); }
+.shift-menu .menu-header { padding: 6px 8px 8px 6px; }
+.shift-menu .menu-header-icon {
+    min-width: 32px;
+    min-height: 32px;
+    border-radius: 9px;
+    background-color: alpha(@shift_accent, 0.14);
+    color: @shift_accent;
+}
+.shift-menu .menu-switch { padding: 6px 6px 6px 10px; border-radius: 9px; }
+.shift-menu button.menu-item:not(:hover):not(:focus-visible), .shift-menu .menu-switch:not(:hover) { background-color: transparent; background-image: none; }
+.shift-menu .menu-switch:hover { background-color: alpha(@shift_text, 0.04); }
+.shift-menu separator.menu-sep { margin: 5px 8px; min-height: 1px; background-color: @shift_border; }
+
+/* ---- file table (GtkColumnView) ---- */
+columnview.file-table { background: none; color: @shift_text; }
+columnview.file-table > header { padding: 0 8px; border-bottom: 1px solid @shift_border; }
+columnview.file-table > header > button {
+    background: none;
+    border: none;
+    box-shadow: none;
+    border-radius: 0;
+    padding: 9px 8px;
+    color: @shift_sub;
+    font-size: 0.8em;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+}
+columnview.file-table > header > button:hover { color: @shift_text; }
+columnview.file-table > listview { background: none; padding: 6px 8px; }
+columnview.file-table > listview > row {
+    border-radius: 10px;
+    margin: 1px 0;
+    padding: 0;
+    background-color: transparent;
+    transition: background-color 140ms ease, box-shadow 160ms ease;
+    animation: shift-fade 180ms ease-out;
+}
+columnview.file-table > listview > row:hover { background-color: alpha(@shift_text, 0.045); }
+columnview.file-table > listview > row:selected {
+    background-color: alpha(@shift_accent, 0.16);
+    color: @shift_text;
+}
+columnview.file-table > listview > row:selected:hover { background-color: alpha(@shift_accent, 0.22); }
+columnview.file-table > listview > row:focus-visible { box-shadow: inset 0 0 0 2px alpha(@shift_accent, 0.35); outline: none; }
+columnview.file-table > listview > row > cell { padding: 7px 8px; }
+columnview.file-table.compact > listview > row > cell { padding: 3px 8px; }
+columnview.file-table > listview > rubberband {
+    background-color: alpha(@shift_accent, 0.14);
+    border: 1px solid alpha(@shift_accent, 0.55);
+    border-radius: 6px;
+}
+columnview.file-table .numeric { font-feature-settings: "tnum"; font-size: 0.92em; }
+columnview.file-table .mono { font-family: monospace; font-size: 0.88em; }
+columnview.file-table image.file-icon { color: @shift_sub; }
+columnview.file-table image.file-icon.folder { color: @shift_accent; }
+/* click-to-select circle: faint until hover, filled when selected */
+columnview.file-table check.row-check, columnview.file-table checkbutton.row-check check {
+    min-width: 14px;
+    min-height: 14px;
+    border-radius: 999px;
+    border: 1.5px solid alpha(@shift_text, 0.25);
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+    opacity: 0.55;
+    transition: opacity 160ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+columnview.file-table checkbutton.row-check { padding: 0; min-height: 0; }
+columnview.file-table > listview > row:hover checkbutton.row-check check { opacity: 1; border-color: alpha(@shift_accent, 0.7); }
+columnview.file-table checkbutton.row-check check:checked {
+    opacity: 1;
+    background-color: @shift_accent;
+    border-color: @shift_accent;
+    color: white;
+    -gtk-icon-size: 10px;
+}
 "#;
 
 /// Reads the desktop's dark preference and re-renders the stylesheet.
