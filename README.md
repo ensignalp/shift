@@ -14,7 +14,7 @@
   <img alt="Protokoller" src="https://img.shields.io/badge/FTP%20·%20FTPS%20·%20SFTP-3b82f6?style=flat-square">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-stable-b7410e?style=flat-square">
   <img alt="GTK" src="https://img.shields.io/badge/GTK-4.12%2B-4a86cf?style=flat-square">
-  <img alt="Paketler" src="https://img.shields.io/badge/AppImage%20·%20RPM%20·%20DEB-22a35a?style=flat-square">
+  <a href="https://github.com/ensignalp/shift/releases/latest"><img alt="İndir" src="https://img.shields.io/github/v/release/ensignalp/shift?label=indir&style=flat-square&color=22a35a"></a>
 </p>
 
 <p align="center">
@@ -90,7 +90,17 @@
 
 ## Kurulum
 
-### Paketleri derleme
+**Hazır paketler:** [Releases → v1.0.0](https://github.com/ensignalp/shift/releases/tag/v1.0.0)
+
+| Paket | Doğrudan indirme |
+| --- | --- |
+| AppImage (tüm dağıtımlar) | [Shift-1.0.0-x86_64.AppImage](https://github.com/ensignalp/shift/releases/download/v1.0.0/Shift-1.0.0-x86_64.AppImage) |
+| RPM (Fedora / RHEL) | [shift-1.0.0-1.fc44.x86_64.rpm](https://github.com/ensignalp/shift/releases/download/v1.0.0/shift-1.0.0-1.fc44.x86_64.rpm) |
+| DEB (Debian / Ubuntu) | [shift_1.0.0_amd64.deb](https://github.com/ensignalp/shift/releases/download/v1.0.0/shift_1.0.0_amd64.deb) |
+
+Bütünlük kontrolü: [SHA256SUMS.txt](https://github.com/ensignalp/shift/releases/download/v1.0.0/SHA256SUMS.txt) → `sha256sum -c SHA256SUMS.txt`
+
+### Paketleri kendiniz derleme
 
 Hazır paketler tek komutla üretilir (çıktılar `dist/` klasörüne yazılır):
 
