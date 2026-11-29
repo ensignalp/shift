@@ -259,8 +259,8 @@ fn build_ui(app: &gtk4::Application) {
 
     let toaster = Toaster::new();
     let csd = use_client_side_decorations();
-    // Sidebar show/hide toggle (Ctrl+B): in the header bar, or floating over
-    // the content when the desktop draws the title bar.
+    // Sidebar show/hide toggle (Ctrl+B): in the header bar, or at the start
+    // of the bottom panel bar when the desktop draws the title bar.
     let sidebar_btn = gtk4::ToggleButton::builder()
         .icon_name(icons::pick(icons::SIDEBAR))
         .tooltip_text("Kenar çubuğu (Ctrl+B)")
@@ -923,12 +923,9 @@ fn build_ui(app: &gtk4::Application) {
         .reveal_child(st.sidebar_visible)
         .build();
     if !csd {
-        sidebar_btn.set_halign(gtk4::Align::Start);
-        sidebar_btn.set_valign(gtk4::Align::End);
-        sidebar_btn.set_margin_start(10);
-        sidebar_btn.set_margin_bottom(10);
-        sidebar_btn.add_css_class("osd-toggle");
-        main_layer.add_overlay(&sidebar_btn);
+        // No header bar: the toggle leads the bottom panel's bar.
+        sidebar_btn.set_valign(gtk4::Align::Center);
+        bar.prepend(&sidebar_btn);
     }
     let root = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     root.append(&sidebar_rev);
