@@ -1,6 +1,9 @@
 #![allow(dead_code)]
+use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 use ssh2::Session;
 use suppaftp::{FtpStream, NativeTlsConnector, NativeTlsFtpStream};
 use crate::models::{FileItem, Protocol};
@@ -12,6 +15,61 @@ pub enum ClientConnection {
         session: Session,
         sftp: ssh2::Sftp,
     },
+}
+
+#[derive(Debug)]
+pub enum TransferError {
+    Cancelled,
+    Message(String),
+}
+
+impl TransferError {
+    pub fn is_cancelled(&self) -> bool {
+        matches!(self, Self::Cancelled)
+    }
+
+    pub fn into_message(self) -> String {
+        match self {
+            Self::Cancelled => "Aktarım iptal edildi.".to_string(),
+            Self::Message(m) => m,
+        }
+    }
+}
+
+fn copy_with_progress<R: Read, W: Write, F: FnMut(u64)>(
+    reader: &mut R,
+    writer: &mut W,
+    cancel: &AtomicBool,
+    mut on_bytes: F,
+) -> Result<u64, TransferError> {
+    let mut buf = [0u8; 32 * 1024];
+    let mut total: u64 = 0;
+    let mut last_emit = Instant::now();
+
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(TransferError::Cancelled);
+        }
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| TransferError::Message(format!("Okuma hatası: {}", e)))?;
+        if n == 0 {
+            break;
+        }
+        writer
+            .write_all(&buf[..n])
+            .map_err(|e| TransferError::Message(format!("Yazma hatası: {}", e)))?;
+        total += n as u64;
+        if last_emit.elapsed().as_millis() >= 100 {
+            on_bytes(total);
+            last_emit = Instant::now();
+        }
+    }
+    writer
+        .flush()
+        .map_err(|e| TransferError::Message(format!("Yazma tamamlanamadı: {}", e)))?;
+    on_bytes(total);
+    Ok(total)
 }
 
 pub struct BackendEngine;
@@ -125,12 +183,12 @@ impl BackendEngine {
 
         match conn {
             ClientConnection::Ftp(ftp) => {
-                let _ = ftp.cwd(clean_path);
+                ftp.cwd(clean_path).map_err(|e| format!("FTP Dizin Hatası: {}", e))?;
                 let list_lines = ftp.list(None).map_err(|e| format!("FTP Listeleme Hatası: {}", e))?;
                 Ok(Self::parse_ftp_list_lines(list_lines, clean_path))
             }
             ClientConnection::Ftps(ftps) => {
-                let _ = ftps.cwd(clean_path);
+                ftps.cwd(clean_path).map_err(|e| format!("FTPS Dizin Hatası: {}", e))?;
                 let list_lines = ftps.list(None).map_err(|e| format!("FTPS Listeleme Hatası: {}", e))?;
                 Ok(Self::parse_ftp_list_lines(list_lines, clean_path))
             }
@@ -246,59 +304,185 @@ impl BackendEngine {
     }
 
     pub fn download_file(conn: &mut ClientConnection, remote_path: &str, local_path: &Path) -> Result<(), String> {
+        let cancel = AtomicBool::new(false);
+        Self::download_file_with_progress(conn, remote_path, local_path, 0, &cancel, |_, _| {})
+            .map(|_| ())
+            .map_err(|e| e.into_message())
+    }
+
+    pub fn download_file_with_progress<F>(
+        conn: &mut ClientConnection,
+        remote_path: &str,
+        local_path: &Path,
+        known_size: u64,
+        cancel: &AtomicBool,
+        mut on_progress: F,
+    ) -> Result<u64, TransferError>
+    where
+        F: FnMut(u64, u64),
+    {
         let parent = Path::new(remote_path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| "/".into());
         let name = Path::new(remote_path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
 
         match conn {
             ClientConnection::Ftp(ftp) => {
                 let _ = ftp.cwd(&parent);
-                let mut local_file = std::fs::File::create(local_path).map_err(|e| format!("Yerel dosya oluşturulamadı: {}", e))?;
-                ftp.retr(&name, |stream| {
-                    std::io::copy(stream, &mut local_file).map_err(|e| suppaftp::FtpError::ConnectionError(e))?;
-                    Ok(())
-                }).map_err(|e| format!("FTP İndirme Hatası: {}", e))?;
-                Ok(())
+                let total_size = if known_size > 0 {
+                    known_size
+                } else {
+                    ftp.size(&name).map(|s| s as u64).unwrap_or(0)
+                };
+                let mut local_file = std::fs::File::create(local_path)
+                    .map_err(|e| TransferError::Message(format!("Yerel dosya oluşturulamadı: {}", e)))?;
+                let mut stream = ftp
+                    .retr_as_stream(&name)
+                    .map_err(|e| TransferError::Message(format!("FTP İndirme Hatası: {}", e)))?;
+                let res = copy_with_progress(&mut stream, &mut local_file, cancel, |done| {
+                    on_progress(done, total_size);
+                });
+                drop(local_file);
+                match res {
+                    Ok(bytes) => {
+                        ftp.finalize_retr_stream(stream)
+                            .map_err(|e| TransferError::Message(format!("FTP İndirme Tamamlama Hatası: {}", e)))?;
+                        Ok(bytes)
+                    }
+                    Err(e) => {
+                        let _ = ftp.abort(stream);
+                        let _ = std::fs::remove_file(local_path);
+                        Err(e)
+                    }
+                }
             }
             ClientConnection::Ftps(ftps) => {
                 let _ = ftps.cwd(&parent);
-                let mut local_file = std::fs::File::create(local_path).map_err(|e| format!("Yerel dosya oluşturulamadı: {}", e))?;
-                ftps.retr(&name, |stream| {
-                    std::io::copy(stream, &mut local_file).map_err(|e| suppaftp::FtpError::ConnectionError(e))?;
-                    Ok(())
-                }).map_err(|e| format!("FTPS İndirme Hatası: {}", e))?;
-                Ok(())
+                let total_size = if known_size > 0 {
+                    known_size
+                } else {
+                    ftps.size(&name).map(|s| s as u64).unwrap_or(0)
+                };
+                let mut local_file = std::fs::File::create(local_path)
+                    .map_err(|e| TransferError::Message(format!("Yerel dosya oluşturulamadı: {}", e)))?;
+                let mut stream = ftps
+                    .retr_as_stream(&name)
+                    .map_err(|e| TransferError::Message(format!("FTPS İndirme Hatası: {}", e)))?;
+                let res = copy_with_progress(&mut stream, &mut local_file, cancel, |done| {
+                    on_progress(done, total_size);
+                });
+                drop(local_file);
+                match res {
+                    Ok(bytes) => {
+                        ftps.finalize_retr_stream(stream)
+                            .map_err(|e| TransferError::Message(format!("FTPS İndirme Tamamlama Hatası: {}", e)))?;
+                        Ok(bytes)
+                    }
+                    Err(e) => {
+                        let _ = ftps.abort(stream);
+                        let _ = std::fs::remove_file(local_path);
+                        Err(e)
+                    }
+                }
             }
             ClientConnection::Sftp { sftp, .. } => {
-                let mut remote_file = sftp.open(Path::new(remote_path)).map_err(|e| format!("SFTP dosya açılamadı: {}", e))?;
-                let mut local_file = std::fs::File::create(local_path).map_err(|e| format!("Yerel dosya oluşturulamadı: {}", e))?;
-                std::io::copy(&mut remote_file, &mut local_file).map_err(|e| format!("SFTP İndirme Hatası: {}", e))?;
-                Ok(())
+                let mut remote_file = sftp
+                    .open(Path::new(remote_path))
+                    .map_err(|e| TransferError::Message(format!("SFTP dosya açılamadı: {}", e)))?;
+                let total_size = remote_file
+                    .stat()
+                    .ok()
+                    .and_then(|s| s.size)
+                    .unwrap_or(known_size);
+                let mut local_file = std::fs::File::create(local_path)
+                    .map_err(|e| TransferError::Message(format!("Yerel dosya oluşturulamadı: {}", e)))?;
+                let res = copy_with_progress(&mut remote_file, &mut local_file, cancel, |done| {
+                    on_progress(done, total_size);
+                });
+                drop(local_file);
+                if res.is_err() {
+                    let _ = std::fs::remove_file(local_path);
+                }
+                res
             }
         }
     }
 
     pub fn upload_file(conn: &mut ClientConnection, local_path: &Path, remote_path: &str) -> Result<(), String> {
+        let cancel = AtomicBool::new(false);
+        Self::upload_file_with_progress(conn, local_path, remote_path, &cancel, |_, _| {})
+            .map(|_| ())
+            .map_err(|e| e.into_message())
+    }
+
+    pub fn upload_file_with_progress<F>(
+        conn: &mut ClientConnection,
+        local_path: &Path,
+        remote_path: &str,
+        cancel: &AtomicBool,
+        mut on_progress: F,
+    ) -> Result<u64, TransferError>
+    where
+        F: FnMut(u64, u64),
+    {
         let parent = Path::new(remote_path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| "/".into());
         let name = Path::new(remote_path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
 
         match conn {
             ClientConnection::Ftp(ftp) => {
                 let _ = ftp.cwd(&parent);
-                let mut local_file = std::fs::File::open(local_path).map_err(|e| format!("Yerel dosya açılamadı: {}", e))?;
-                ftp.put_file(&name, &mut local_file).map_err(|e| format!("FTP Yükleme Hatası: {}", e))?;
-                Ok(())
+                let mut local_file = std::fs::File::open(local_path)
+                    .map_err(|e| TransferError::Message(format!("Yerel dosya açılamadı: {}", e)))?;
+                let total_size = local_file.metadata().map(|m| m.len()).unwrap_or(0);
+                let mut stream = ftp
+                    .put_with_stream(&name)
+                    .map_err(|e| TransferError::Message(format!("FTP Yükleme Hatası: {}", e)))?;
+                let res = copy_with_progress(&mut local_file, &mut stream, cancel, |done| {
+                    on_progress(done, total_size);
+                });
+                match res {
+                    Ok(bytes) => {
+                        ftp.finalize_put_stream(stream)
+                            .map_err(|e| TransferError::Message(format!("FTP Yükleme Tamamlama Hatası: {}", e)))?;
+                        Ok(bytes)
+                    }
+                    Err(e) => {
+                        let _ = ftp.abort(stream);
+                        Err(e)
+                    }
+                }
             }
             ClientConnection::Ftps(ftps) => {
                 let _ = ftps.cwd(&parent);
-                let mut local_file = std::fs::File::open(local_path).map_err(|e| format!("Yerel dosya açılamadı: {}", e))?;
-                ftps.put_file(&name, &mut local_file).map_err(|e| format!("FTPS Yükleme Hatası: {}", e))?;
-                Ok(())
+                let mut local_file = std::fs::File::open(local_path)
+                    .map_err(|e| TransferError::Message(format!("Yerel dosya açılamadı: {}", e)))?;
+                let total_size = local_file.metadata().map(|m| m.len()).unwrap_or(0);
+                let mut stream = ftps
+                    .put_with_stream(&name)
+                    .map_err(|e| TransferError::Message(format!("FTPS Yükleme Hatası: {}", e)))?;
+                let res = copy_with_progress(&mut local_file, &mut stream, cancel, |done| {
+                    on_progress(done, total_size);
+                });
+                match res {
+                    Ok(bytes) => {
+                        ftps.finalize_put_stream(stream)
+                            .map_err(|e| TransferError::Message(format!("FTPS Yükleme Tamamlama Hatası: {}", e)))?;
+                        Ok(bytes)
+                    }
+                    Err(e) => {
+                        let _ = ftps.abort(stream);
+                        Err(e)
+                    }
+                }
             }
             ClientConnection::Sftp { sftp, .. } => {
-                let mut local_file = std::fs::File::open(local_path).map_err(|e| format!("Yerel dosya açılamadı: {}", e))?;
-                let mut remote_file = sftp.create(Path::new(remote_path)).map_err(|e| format!("SFTP uzak dosya oluşturulamadı: {}", e))?;
-                std::io::copy(&mut local_file, &mut remote_file).map_err(|e| format!("SFTP Yükleme Hatası: {}", e))?;
-                Ok(())
+                let mut local_file = std::fs::File::open(local_path)
+                    .map_err(|e| TransferError::Message(format!("Yerel dosya açılamadı: {}", e)))?;
+                let total_size = local_file.metadata().map(|m| m.len()).unwrap_or(0);
+                let mut remote_file = sftp
+                    .create(Path::new(remote_path))
+                    .map_err(|e| TransferError::Message(format!("SFTP uzak dosya oluşturulamadı: {}", e)))?;
+                copy_with_progress(&mut local_file, &mut remote_file, cancel, |done| {
+                    on_progress(done, total_size);
+                })
             }
         }
     }

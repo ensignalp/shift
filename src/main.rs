@@ -5,7 +5,7 @@ mod ui;
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use gtk4::prelude::*;
 use ui::widgets::{self, Field, Toaster};
@@ -151,6 +151,7 @@ fn build_ui(app: &gtk4::Application) {
     let gen_up = Arc::clone(&connection_gen);
     let tx_up = tx.clone();
     let win_up = window.clone();
+    let tr_up = Rc::clone(&transfers);
     let on_upload = move |current_remote_dir: String| {
         let dialog = gtk4::FileDialog::builder()
             .title("Yüklenecek Dosyayı Seçin")
@@ -159,6 +160,7 @@ fn build_ui(app: &gtk4::Application) {
         let conn = Arc::clone(&conn_up);
         let gen = Arc::clone(&gen_up);
         let tx = tx_up.clone();
+        let tr = Rc::clone(&tr_up);
         let remote_dir = current_remote_dir.clone();
         dialog.open(Some(&win_up), gio::Cancellable::NONE, move |result| {
             if let Ok(file) = result {
@@ -176,27 +178,51 @@ fn build_ui(app: &gtk4::Application) {
                     let r_dir = remote_dir.clone();
                     let _ = tx.send_blocking(AppEvent::Log("status".into(), format!("Yükleniyor: {} -> {}", path.display(), remote_file_path)));
                     let tid = next_transfer_id();
-                    let _ = tx.send_blocking(AppEvent::Transfer(tid, file_name.clone(), true, TransferState::Running));
+                    let cancel_flag = Arc::new(AtomicBool::new(false));
+                    tr.register_cancel(tid, Arc::clone(&cancel_flag));
+                    let total_hint = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                    let _ = tx.send_blocking(AppEvent::Transfer(tid, file_name.clone(), true, TransferState::Running {
+                        transferred: 0,
+                        total: total_hint,
+                        speed_bps: 0.0,
+                    }));
                     std::thread::spawn(move || {
                         let mut lock = conn.lock().unwrap_or_else(|e| e.into_inner());
                         if gen.load(Ordering::Relaxed) != expected_gen {
-                            let _ = tx.send_blocking(AppEvent::Transfer(tid, file_name, true, TransferState::Failed("Bağlantı kapatıldı".into())));
+                            let _ = tx.send_blocking(AppEvent::Transfer(tid, file_name, true, TransferState::Cancelled));
                             return;
                         }
                         if let Some(ref mut c) = *lock {
-                            match BackendEngine::upload_file(c, &path, &remote_file_path) {
-                                Ok(()) => {
-                                    let _ = tx.send_blocking(AppEvent::Transfer(tid, file_name.clone(), true, TransferState::Done));
+                            let started = std::time::Instant::now();
+                            let tx_p = tx.clone();
+                            let name_p = file_name.clone();
+                            match BackendEngine::upload_file_with_progress(c, &path, &remote_file_path, &cancel_flag, |done, total| {
+                                let secs = started.elapsed().as_secs_f64();
+                                let speed_bps = if secs > 0.05 { done as f64 / secs } else { 0.0 };
+                                let _ = tx_p.send_blocking(AppEvent::Transfer(tid, name_p.clone(), true, TransferState::Running {
+                                    transferred: done,
+                                    total,
+                                    speed_bps,
+                                }));
+                            }) {
+                                Ok(bytes) => {
+                                    let _ = tx.send_blocking(AppEvent::Transfer(tid, file_name.clone(), true, TransferState::Done { total: bytes }));
                                     let _ = tx.send_blocking(AppEvent::Log("response".into(), format!("226 Yükleme tamamlandı: {}", file_name)));
                                     let _ = tx.send_blocking(AppEvent::Toast(format!("Yüklendi: {}", file_name)));
                                     if let Ok(items) = BackendEngine::list_directory(c, &r_dir) {
                                         let _ = tx.send_blocking(AppEvent::DirectoryListed(expected_gen, r_dir, items));
                                     }
                                 }
+                                Err(e) if e.is_cancelled() => {
+                                    let _ = tx.send_blocking(AppEvent::Transfer(tid, file_name.clone(), true, TransferState::Cancelled));
+                                    let _ = tx.send_blocking(AppEvent::Log("status".into(), format!("Yükleme iptal edildi: {}", file_name)));
+                                    let _ = tx.send_blocking(AppEvent::Toast(format!("İptal edildi: {}", file_name)));
+                                }
                                 Err(e) => {
-                                    let _ = tx.send_blocking(AppEvent::Transfer(tid, file_name.clone(), true, TransferState::Failed(e.clone())));
-                                    let _ = tx.send_blocking(AppEvent::Log("error".into(), e.clone()));
-                                    let _ = tx.send_blocking(AppEvent::Error(e));
+                                    let msg = e.into_message();
+                                    let _ = tx.send_blocking(AppEvent::Transfer(tid, file_name.clone(), true, TransferState::Failed(msg.clone())));
+                                    let _ = tx.send_blocking(AppEvent::Log("error".into(), msg.clone()));
+                                    let _ = tx.send_blocking(AppEvent::Error(msg));
                                 }
                             }
                         }
@@ -209,6 +235,7 @@ fn build_ui(app: &gtk4::Application) {
     let conn_dl = Arc::clone(&active_connection);
     let gen_dl = Arc::clone(&connection_gen);
     let tx_dl = tx.clone();
+    let tr_dl = Rc::clone(&transfers);
     let on_download = move |item: FileItem| {
         let download_dir = dirs::download_dir().unwrap_or_else(|| {
             let mut p = dirs::home_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
@@ -223,29 +250,53 @@ fn build_ui(app: &gtk4::Application) {
         let expected_gen = gen.load(Ordering::Relaxed);
         let item_name = item.name.clone();
         let item_path = item.path.clone();
+        let item_size = item.size;
         let local_disp = local_path.display().to_string();
 
         let _ = tx.send_blocking(AppEvent::Log("status".into(), format!("İndiriliyor: {} -> {}", item_path, local_disp)));
         let tid = next_transfer_id();
-        let _ = tx.send_blocking(AppEvent::Transfer(tid, item_name.clone(), false, TransferState::Running));
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        tr_dl.register_cancel(tid, Arc::clone(&cancel_flag));
+        let _ = tx.send_blocking(AppEvent::Transfer(tid, item_name.clone(), false, TransferState::Running {
+            transferred: 0,
+            total: item_size,
+            speed_bps: 0.0,
+        }));
 
         std::thread::spawn(move || {
             let mut lock = conn.lock().unwrap_or_else(|e| e.into_inner());
             if gen.load(Ordering::Relaxed) != expected_gen {
-                let _ = tx.send_blocking(AppEvent::Transfer(tid, item_name, false, TransferState::Failed("Bağlantı kapatıldı".into())));
+                let _ = tx.send_blocking(AppEvent::Transfer(tid, item_name, false, TransferState::Cancelled));
                 return;
             }
             if let Some(ref mut c) = *lock {
-                match BackendEngine::download_file(c, &item_path, &local_path) {
-                    Ok(()) => {
-                        let _ = tx.send_blocking(AppEvent::Transfer(tid, item_name.clone(), false, TransferState::Done));
+                let started = std::time::Instant::now();
+                let tx_p = tx.clone();
+                let name_p = item_name.clone();
+                match BackendEngine::download_file_with_progress(c, &item_path, &local_path, item_size, &cancel_flag, |done, total| {
+                    let secs = started.elapsed().as_secs_f64();
+                    let speed_bps = if secs > 0.05 { done as f64 / secs } else { 0.0 };
+                    let _ = tx_p.send_blocking(AppEvent::Transfer(tid, name_p.clone(), false, TransferState::Running {
+                        transferred: done,
+                        total,
+                        speed_bps,
+                    }));
+                }) {
+                    Ok(bytes) => {
+                        let _ = tx.send_blocking(AppEvent::Transfer(tid, item_name.clone(), false, TransferState::Done { total: bytes }));
                         let _ = tx.send_blocking(AppEvent::Log("response".into(), format!("226 İndirme tamamlandı: {}", item_name)));
                         let _ = tx.send_blocking(AppEvent::Toast(format!("İndirildi: {} (İndirilenler klasörüne kaydedildi)", item_name)));
                     }
+                    Err(e) if e.is_cancelled() => {
+                        let _ = tx.send_blocking(AppEvent::Transfer(tid, item_name.clone(), false, TransferState::Cancelled));
+                        let _ = tx.send_blocking(AppEvent::Log("status".into(), format!("İndirme iptal edildi: {}", item_name)));
+                        let _ = tx.send_blocking(AppEvent::Toast(format!("İptal edildi: {}", item_name)));
+                    }
                     Err(e) => {
-                        let _ = tx.send_blocking(AppEvent::Transfer(tid, item_name.clone(), false, TransferState::Failed(e.clone())));
-                        let _ = tx.send_blocking(AppEvent::Log("error".into(), e.clone()));
-                        let _ = tx.send_blocking(AppEvent::Error(e));
+                        let msg = e.into_message();
+                        let _ = tx.send_blocking(AppEvent::Transfer(tid, item_name.clone(), false, TransferState::Failed(msg.clone())));
+                        let _ = tx.send_blocking(AppEvent::Log("error".into(), msg.clone()));
+                        let _ = tx.send_blocking(AppEvent::Error(msg));
                     }
                 }
             }
@@ -664,7 +715,9 @@ fn build_ui(app: &gtk4::Application) {
     let (win_disc, log_disc) = (window.clone(), Rc::clone(&log_rev));
     let (conn_title_d, conn_dot_d, nav_hosts_d, nav_files_d) = (conn_title.clone(), conn_dot.clone(), nav_hosts.clone(), nav_files.clone());
     let hosts_reload = Rc::clone(&hosts.reload);
+    let tr_disc = Rc::clone(&transfers);
     btn_disconnect.connect_clicked(move |_| {
+        tr_disc.cancel_all();
         gen_disc.fetch_add(1, Ordering::Relaxed);
         let conn_bg = Arc::clone(&conn_disc);
         std::thread::spawn(move || {

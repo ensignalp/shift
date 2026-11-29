@@ -289,6 +289,20 @@ window.shift popover > arrow { background-color: @shift_card; border-color: @shi
     box-shadow: 0 6px 20px rgba(0,0,0,0.25);
 }
 notebook > header { background: none; border: none; }
+
+/* ---- transfers ---- */
+progressbar.transfer-progress trough {
+    min-height: 4px;
+    border-radius: 999px;
+    background-color: @shift_faint;
+    border: none;
+}
+progressbar.transfer-progress progress {
+    min-height: 4px;
+    border-radius: 999px;
+    background-color: @shift_accent;
+    border: none;
+}
 "#;
 
 /// Reads the desktop's dark preference and re-renders the stylesheet.
