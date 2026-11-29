@@ -57,6 +57,7 @@ pub struct FilePane {
     view: gtk4::ColumnView,
     path_box: gtk4::Box,
     toolbar: gtk4::Box,
+    date_col: gtk4::ColumnViewColumn,
     crumb_scroll: gtk4::ScrolledWindow,
     search: gtk4::SearchEntry,
     search_rev: gtk4::Revealer,
@@ -369,12 +370,20 @@ impl FilePane {
             gtk4::ColumnViewColumn::builder().title(title).factory(&f).fixed_width(width).resizable(true).build()
         };
         view.append_column(&text_col("Boyut", 72, 1.0, &["dim", "numeric"], |it| if it.is_dir { "—".into() } else { format_size(it.size) }));
-        view.append_column(&text_col("Değiştirilme", 118, 0.0, &["dim", "numeric"], |it| {
+        let date_col = text_col("Değiştirilme", 118, 0.0, &["dim", "numeric"], |it| {
             chrono::DateTime::from_timestamp(it.modified_time, 0)
                 .filter(|_| it.modified_time > 0)
-                .map(|dt| dt.with_timezone(&chrono::Local).format("%d.%m.%y %H:%M").to_string())
+                .map(|dt| {
+                    let fmt = match crate::settings::get().date_format.as_str() {
+                        "long" => "%d.%m.%Y %H:%M",
+                        "iso" => "%Y-%m-%d %H:%M",
+                        _ => "%d.%m.%y %H:%M",
+                    };
+                    dt.with_timezone(&chrono::Local).format(fmt).to_string()
+                })
                 .unwrap_or_default()
-        }));
+        });
+        view.append_column(&date_col);
         if !local {
             view.append_column(&text_col("İzinler", 106, 0.0, &["dim", "mono"], |it| it.permissions.clone()));
         }
@@ -426,6 +435,7 @@ impl FilePane {
             view: view.clone(),
             path_box,
             toolbar: toolbar.clone(),
+            date_col: date_col.clone(),
             crumb_scroll: crumb_scroll.clone(),
             search: search.clone(),
             search_rev: search_rev.clone(),
@@ -570,7 +580,8 @@ impl FilePane {
                     let plain = !mods.intersects(gtk4::gdk::ModifierType::CONTROL_MASK | gtk4::gdk::ModifierType::SHIFT_MASK);
                     // Second press of a double click on the folder we just opened: ignore.
                     let recent = p.last_open.get().map(|t| t.elapsed().as_millis() < 500).unwrap_or(false);
-                    press.set(if plain && !recent && !p.on_row_check(x, y) { Some((x, y)) } else { None });
+                    let single = crate::settings::get().single_click_open;
+                    press.set(if single && plain && !recent && !p.on_row_check(x, y) { Some((x, y)) } else { None });
                 }
                 gtk4::gdk::EventType::ButtonRelease => {
                     if let Some((px, py)) = press.take() {
@@ -830,6 +841,8 @@ impl FilePane {
     }
 
     pub fn populate(&self) {
+        // Longer date formats need a wider column.
+        self.date_col.set_fixed_width(if crate::settings::get().date_format == "short" { 118 } else { 138 });
         let cur = self.current();
         let mut rows: Vec<BoxedAnyObject> = Vec::new();
         if cur != "/" && !cur.is_empty() {
@@ -852,7 +865,11 @@ impl FilePane {
             .filter(|it| query.is_empty() || it.name.to_lowercase().contains(&query))
             .cloned()
             .collect();
-        items.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        let folders_first = crate::settings::get().folders_first;
+        items.sort_by(|a, b| {
+            let by_kind = if folders_first { b.is_dir.cmp(&a.is_dir) } else { std::cmp::Ordering::Equal };
+            by_kind.then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
         rows.extend(items.into_iter().map(BoxedAnyObject::new));
         self.model.remove_all();
         self.model.extend_from_slice(&rows);

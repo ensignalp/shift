@@ -144,13 +144,19 @@ impl Editor {
                 self.host.set_text("");
                 self.user.set_text("");
                 self.password.set_text("");
-                self.key.set_text("");
+                // Defaults for new servers come from Settings.
+                let st = crate::settings::get();
+                self.key.set_text(&st.sftp_default_key);
                 self.def_local.set_text("");
                 self.def_remote.set_text("/");
                 self.show_hidden.set_active(false);
-                self.transfer_mode.set_selected(0);
-                self.overwrite.set_selected(0);
-                self.allow_insecure_tls.set_active(false);
+                self.transfer_mode.set_selected(if st.ftp_passive_default { 0 } else { 1 });
+                self.overwrite.set_selected(match crate::settings::default_overwrite() {
+                    OverwritePolicy::Overwrite => 0,
+                    OverwritePolicy::Skip => 1,
+                    OverwritePolicy::Rename => 2,
+                });
+                self.allow_insecure_tls.set_active(!st.ftps_verify_default);
                 self.btn_delete.set_visible(false);
             }
         }
@@ -455,11 +461,14 @@ impl HostsPage {
                             proto,
                             default_remote_dir: Some(path.clone()),
                             default_local_dir: None,
-                            ssh_key_path: None,
+                            ssh_key_path: {
+                                let k = crate::settings::get().sftp_default_key;
+                                (proto == Protocol::Sftp && !k.trim().is_empty()).then_some(k)
+                            },
                             show_hidden: false,
-                            passive_mode: true,
-                            overwrite_policy: OverwritePolicy::Overwrite,
-                            allow_insecure_tls: false,
+                            passive_mode: crate::settings::get().ftp_passive_default,
+                            overwrite_policy: crate::settings::default_overwrite(),
+                            allow_insecure_tls: !crate::settings::get().ftps_verify_default,
                         };
                         if v[1] == "1" {
                             ServerStore::new().add_server(profile.clone());

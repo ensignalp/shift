@@ -661,6 +661,19 @@ columnview.file-table.select-mode > listview > row:hover { background-color: alp
 /* ---- sidebar toggle ---- */
 button.sidebar-toggle:checked { background-color: alpha(@shift_accent, 0.14); color: @shift_accent; }
 
+/* ---- spin buttons / about ---- */
+window.shift spinbutton, .shift-dialog spinbutton {
+    background-color: @shift_input;
+    border: 1px solid @shift_border;
+    border-radius: 10px;
+    box-shadow: none;
+}
+.shift-dialog spinbutton > button { border: none; background: none; box-shadow: none; border-radius: 8px; min-width: 26px; }
+.shift-dialog spinbutton > button:hover { background-color: @shift_faint; }
+image.about-check { color: @shift_success; }
+image.about-logo { -gtk-icon-shadow: 0 8px 24px alpha(black, 0.25); }
+.segmented.tabs > button { padding: 4px 13px; }
+
 /* ---- settings dialog ---- */
 .settings-dialog headerbar { min-height: 46px; }
 .kbd { font-size: 0.78em; opacity: 0.7; }

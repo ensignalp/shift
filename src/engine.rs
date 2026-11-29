@@ -36,6 +36,41 @@ impl TransferError {
     }
 }
 
+/// Runtime knobs set from Settings (main thread) and read by workers.
+pub mod tuning {
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
+    /// TCP connect timeout in seconds.
+    pub static CONNECT_TIMEOUT_SECS: AtomicU64 = AtomicU64::new(15);
+    /// Transfer speed limit in bytes per second; 0 = unlimited.
+    pub static SPEED_LIMIT_BPS: AtomicU64 = AtomicU64::new(0);
+    /// Permission bits for files uploaded over SFTP; 0 = server default.
+    pub static SFTP_FILE_MODE: AtomicU32 = AtomicU32::new(0);
+    /// Try ssh-agent when neither password nor key is given.
+    pub static SFTP_USE_AGENT: AtomicBool = AtomicBool::new(true);
+}
+
+fn connect_timeout() -> std::time::Duration {
+    std::time::Duration::from_secs(tuning::CONNECT_TIMEOUT_SECS.load(Ordering::Relaxed).max(1))
+}
+
+/// TCP connection with a connect timeout and a read/write timeout, so a
+/// server (or proxy) that accepts but never answers cannot hang Shift.
+fn tcp_connect(addr: &str) -> Result<TcpStream, String> {
+    let stream = TcpStream::connect_timeout(&resolve(addr)?, connect_timeout()).map_err(|e| e.to_string())?;
+    let io = Some(connect_timeout() * 4);
+    let _ = stream.set_read_timeout(io);
+    let _ = stream.set_write_timeout(io);
+    Ok(stream)
+}
+
+fn resolve(addr: &str) -> Result<std::net::SocketAddr, String> {
+    use std::net::ToSocketAddrs;
+    addr.to_socket_addrs()
+        .map_err(|e| format!("Adres çözümlenemedi ({}): {}", addr, e))?
+        .next()
+        .ok_or_else(|| format!("Adres çözümlenemedi: {}", addr))
+}
+
 pub fn expand_tilde(input: &str) -> PathBuf {
     let trimmed = input.trim();
     if trimmed == "~" {
@@ -58,6 +93,7 @@ fn copy_with_progress<R: Read, W: Write, F: FnMut(u64)>(
     let mut buf = [0u8; 32 * 1024];
     let mut total: u64 = 0;
     let mut last_emit = Instant::now();
+    let started = Instant::now();
 
     loop {
         if cancel.load(Ordering::Relaxed) {
@@ -73,6 +109,15 @@ fn copy_with_progress<R: Read, W: Write, F: FnMut(u64)>(
             .write_all(&buf[..n])
             .map_err(|e| TransferError::Message(format!("Yazma hatası: {}", e)))?;
         total += n as u64;
+        // Speed limit: stay at or below the configured average rate.
+        let limit = tuning::SPEED_LIMIT_BPS.load(Ordering::Relaxed);
+        if limit > 0 {
+            let due = std::time::Duration::from_secs_f64(total as f64 / limit as f64);
+            let spent = started.elapsed();
+            if due > spent {
+                std::thread::sleep((due - spent).min(std::time::Duration::from_millis(500)));
+            }
+        }
         if last_emit.elapsed().as_millis() >= 100 {
             on_bytes(total);
             last_emit = Instant::now();
@@ -147,7 +192,8 @@ impl BackendEngine {
         match profile.proto {
             Protocol::Ftp => {
                 let addr = format!("{}:{}", clean_host, actual_port);
-                let mut ftp = FtpStream::connect(&addr).map_err(|e| format!("FTP Bağlantı Hatası: {}", e))?;
+                let stream = tcp_connect(&addr).map_err(|e| format!("FTP Bağlantı Hatası: {}", e))?;
+                let mut ftp = FtpStream::connect_with_stream(stream).map_err(|e| format!("FTP Bağlantı Hatası: {}", e))?;
                 ftp.login(profile.user.as_str(), pass).map_err(|e| format!("FTP Giriş Başarısız: {}", e))?;
                 ftp.set_mode(ftp_mode);
                 // Servers default to ASCII (TYPE A), which rewrites line endings
@@ -157,7 +203,8 @@ impl BackendEngine {
             }
             Protocol::Ftps => {
                 let addr = format!("{}:{}", clean_host, actual_port);
-                let ftp = NativeTlsFtpStream::connect(&addr).map_err(|e| format!("FTPS Bağlantı Hatası: {}", e))?;
+                let stream = tcp_connect(&addr).map_err(|e| format!("FTPS Bağlantı Hatası: {}", e))?;
+                let ftp = NativeTlsFtpStream::connect_with_stream(stream).map_err(|e| format!("FTPS Bağlantı Hatası: {}", e))?;
                 let connector = native_tls::TlsConnector::builder()
                     .danger_accept_invalid_certs(profile.allow_insecure_tls)
                     .build()
@@ -181,8 +228,10 @@ impl BackendEngine {
             }
             Protocol::Sftp => {
                 let addr = format!("{}:{}", clean_host, actual_port);
-                let tcp = TcpStream::connect(&addr).map_err(|e| format!("SSH/SFTP Bağlantı Hatası: {}", e))?;
+                let tcp = tcp_connect(&addr).map_err(|e| format!("SSH/SFTP Bağlantı Hatası: {}", e))?;
                 let mut sess = Session::new().map_err(|e| format!("SSH Oturumu Oluşturulamadı: {}", e))?;
+                // libssh2 blocking calls (handshake, auth, transfers) time out too.
+                sess.set_timeout((connect_timeout().as_millis() * 4) as u32);
                 sess.set_tcp_stream(tcp);
                 sess.handshake().map_err(|e| format!("SSH El Sıkışması Başarısız: {}", e))?;
 
@@ -195,6 +244,8 @@ impl BackendEngine {
                     let passphrase = (!pass.is_empty()).then_some(pass);
                     sess.userauth_pubkey_file(&profile.user, None, &key_path, passphrase)
                         .map_err(|e| format!("SSH Anahtar Doğrulama Başarısız: {}", e))?;
+                } else if pass.is_empty() && !tuning::SFTP_USE_AGENT.load(Ordering::Relaxed) {
+                    return Err("Parola veya SSH anahtarı girilmedi (ssh-agent Ayarlar → SFTP'de kapalı).".to_string());
                 } else if pass.is_empty() {
                     if let Err(agent_err) = sess.userauth_agent(&profile.user) {
                         return Err(format!(
@@ -576,9 +627,18 @@ impl BackendEngine {
                 let mut local_file = std::fs::File::open(local_path)
                     .map_err(|e| TransferError::Message(format!("Yerel dosya açılamadı: {}", e)))?;
                 let total_size = local_file.metadata().map(|m| m.len()).unwrap_or(0);
-                let mut remote_file = sftp
-                    .create(Path::new(remote_path))
-                    .map_err(|e| TransferError::Message(format!("SFTP uzak dosya oluşturulamadı: {}", e)))?;
+                let mode = tuning::SFTP_FILE_MODE.load(Ordering::Relaxed);
+                let opened = if mode == 0 {
+                    sftp.create(Path::new(remote_path))
+                } else {
+                    sftp.open_mode(
+                        Path::new(remote_path),
+                        ssh2::OpenFlags::WRITE | ssh2::OpenFlags::CREATE | ssh2::OpenFlags::TRUNCATE,
+                        mode as i32,
+                        ssh2::OpenType::File,
+                    )
+                };
+                let mut remote_file = opened.map_err(|e| TransferError::Message(format!("SFTP uzak dosya oluşturulamadı: {}", e)))?;
                 copy_with_progress(&mut local_file, &mut remote_file, cancel, |done| {
                     on_progress(done, total_size);
                 })

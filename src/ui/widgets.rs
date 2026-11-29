@@ -191,7 +191,7 @@ pub fn message<F: Fn(usize) + 'static>(
     let text = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
     text.set_hexpand(true);
     text.append(&gtk4::Label::builder().label(title).xalign(0.0).wrap(true).css_classes(["message-title"]).build());
-    text.append(&gtk4::Label::builder().label(body).xalign(0.0).wrap(true).selectable(true).max_width_chars(48).css_classes(["message-text"]).build());
+    text.append(&gtk4::Label::builder().label(body).xalign(0.0).wrap(true).max_width_chars(48).css_classes(["message-text"]).build());
     head.append(&text);
     body_box.append(&head);
 
@@ -256,8 +256,18 @@ pub fn confirm<F: Fn() + 'static>(parent: &impl IsA<gtk4::Window>, heading: &str
 
 /// Error message with a "copy" action.
 pub fn error<F: Fn() + 'static>(parent: &impl IsA<gtk4::Window>, body: &str, on_copy: F) {
-    let title = if body.contains("Bağlantı") || body.contains("bağlan") { "Bağlantı sorunu" } else { "İşlem tamamlanamadı" };
-    message(parent, Tone::Error, title, body, &[("Kopyala", "soft"), ("Tamam", "accent")], 1, Some(1), move |i| {
+    let lower = body.to_lowercase();
+    let connection = ["bağlantı", "bağlan", "ssh", "tls", "giriş", "kimlik", "timed out", "banner", "refused"]
+        .iter()
+        .any(|k| lower.contains(k));
+    let title = if connection { "Bağlantı sorunu" } else { "İşlem tamamlanamadı" };
+    let timed_out = ["timed out", "banner", "session(-43)", "zaman aşımı", "would block"].iter().any(|k| lower.contains(k));
+    let text = if timed_out {
+        format!("Sunucu zamanında yanıt vermedi. Adres ve portu kontrol edin; gerekirse Ayarlar → FTP'den zaman aşımını artırın.\n\n{}", body)
+    } else {
+        body.to_string()
+    };
+    message(parent, Tone::Error, title, &text, &[("Kopyala", "soft"), ("Tamam", "accent")], 1, Some(1), move |i| {
         if i == 0 {
             on_copy();
         }

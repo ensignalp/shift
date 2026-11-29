@@ -28,8 +28,8 @@ const GAP: i32 = 3;
 /// Messages from worker threads to the UI thread.
 pub enum AppEvent {
     Log(String, String),
-    /// generation, banner, start dir, show hidden, local dir override, items
-    Connected(u64, String, String, bool, Option<String>, Vec<FileItem>),
+    /// generation, server id, banner, start dir, show hidden, local dir override, items
+    Connected(u64, String, String, String, bool, Option<String>, Vec<FileItem>),
     /// Result of navigating the remote pane.
     DirectoryListed(u64, String, Vec<FileItem>),
     /// Fresh listing after an operation; shown only if the pane still shows `path`.
@@ -208,6 +208,7 @@ fn main() -> glib::ExitCode {
         css_provider.load_from_string(include_str!("../data/style.css"));
         gtk4::style_context_add_provider_for_display(&display, &css_provider, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION - 1);
 
+        settings::apply_engine_tuning();
         let theme = Theme::install(&display);
         theme.set_style(style_from_settings());
         THEME.with(|t| *t.borrow_mut() = Some(theme));
@@ -614,10 +615,11 @@ fn build_ui(app: &gtk4::Application) {
                     let banner = format!("{}@{}:{}", srv.user, srv.host, srv.port);
                     let show_hidden = srv.show_hidden;
                     let local_dir = srv.default_local_dir.clone().filter(|d| !d.trim().is_empty());
+                    let server_id = srv.id.clone();
                     *sh.profile.lock().unwrap_or_else(|e| e.into_inner()) = Some(srv);
                     *sh.conn.lock().unwrap_or_else(|e| e.into_inner()) = Some(conn);
                     sh.touch();
-                    sh.send(AppEvent::Connected(my_gen, banner, dir, show_hidden, local_dir, items));
+                    sh.send(AppEvent::Connected(my_gen, server_id, banner, dir, show_hidden, local_dir, items));
                 }
                 Err(e) => {
                     if sh.gen.load(Ordering::Relaxed) != my_gen {
@@ -942,7 +944,11 @@ fn build_ui(app: &gtk4::Application) {
         let last_hidden = Rc::new(std::cell::Cell::new(st.local_show_hidden));
         *apply_settings.borrow_mut() = Some(Rc::new(move || {
             let s = settings::get();
+            settings::apply_engine_tuning();
             with_theme(|t| t.set_style(style_from_settings()));
+            // Dates, sort order, icon style and click behaviour.
+            lp.populate();
+            rp.populate();
             let compact = s.density == "compact";
             lp.set_compact(compact);
             rp.set_compact(compact);
@@ -966,10 +972,11 @@ fn build_ui(app: &gtk4::Application) {
             while let Ok(event) = rx.try_recv() {
                 match event {
                     AppEvent::Log(lvl, msg) => log_page.append_log(&lvl, &msg),
-                    AppEvent::Connected(ev_gen, banner, dir, show_hidden, local_dir, items) => {
+                    AppEvent::Connected(ev_gen, server_id, banner, dir, show_hidden, local_dir, items) => {
                         if gen.load(Ordering::Relaxed) != ev_gen {
                             continue;
                         }
+                        settings::update(|s| s.last_server_id = server_id.clone());
                         files_server.set_label(&banner);
                         files_dot.add_css_class("online");
                         conn_title.set_label(&banner);
@@ -1082,8 +1089,11 @@ fn build_ui(app: &gtk4::Application) {
     // after ~60 s without commands. Skips while a transfer holds the lock.
     {
         let sh = shared.clone();
-        glib::timeout_add_seconds_local(25, move || {
-            if sh.idle_secs() >= 25 {
+        glib::timeout_add_seconds_local(5, move || {
+            let st = settings::get();
+            let sftp = sh.profile.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|p| p.proto == models::Protocol::Sftp).unwrap_or(false);
+            let every = if sftp { st.sftp_keepalive_secs } else { st.ftp_keepalive_secs } as u64;
+            if every > 0 && sh.idle_secs() >= every {
                 let sh = sh.clone();
                 std::thread::spawn(move || {
                     if let Ok(mut lock) = sh.conn.try_lock() {
@@ -1204,6 +1214,10 @@ fn build_ui(app: &gtk4::Application) {
 
     if let Some(idx) = std::env::var("SHIFT_AUTOCONNECT").ok().and_then(|v| v.parse::<usize>().ok()) {
         if let Some(srv) = server_store::ServerStore::new().get_all().into_iter().nth(idx) {
+            do_connect(srv);
+        }
+    } else if st.reconnect_last && !st.last_server_id.is_empty() {
+        if let Some(srv) = server_store::ServerStore::new().get_all().into_iter().find(|s| s.id == st.last_server_id) {
             do_connect(srv);
         }
     }

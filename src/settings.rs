@@ -40,6 +40,35 @@ pub struct AppSettings {
     pub window_maximized: bool,
     /// Position of the local/remote divider as a fraction of the width.
     pub split_ratio: f64,
+
+    // Appearance / behaviour
+    pub colored_icons: bool,
+    pub single_click_open: bool,
+    pub folders_first: bool,
+    /// "short" | "long" | "iso"
+    pub date_format: String,
+    pub reconnect_last: bool,
+    pub last_server_id: String,
+
+    // Transfers
+    /// "overwrite" | "skip" | "rename" — default for new servers
+    pub default_overwrite: String,
+    /// 0 = unlimited
+    pub speed_limit_kbps: u32,
+
+    // FTP / FTPS
+    pub ftp_passive_default: bool,
+    pub ftps_verify_default: bool,
+    pub connect_timeout_secs: u32,
+    /// 0 = off
+    pub ftp_keepalive_secs: u32,
+
+    // SFTP
+    pub sftp_default_key: String,
+    pub sftp_use_agent: bool,
+    pub sftp_keepalive_secs: u32,
+    /// Octal permission string for uploads ("644"); empty = server default.
+    pub sftp_file_mode: String,
 }
 
 impl Default for AppSettings {
@@ -63,6 +92,22 @@ impl Default for AppSettings {
             window_height: 760,
             window_maximized: false,
             split_ratio: 0.5,
+            colored_icons: true,
+            single_click_open: true,
+            folders_first: true,
+            date_format: "short".into(),
+            reconnect_last: false,
+            last_server_id: String::new(),
+            default_overwrite: "overwrite".into(),
+            speed_limit_kbps: 0,
+            ftp_passive_default: true,
+            ftps_verify_default: true,
+            connect_timeout_secs: 15,
+            ftp_keepalive_secs: 25,
+            sftp_default_key: String::new(),
+            sftp_use_agent: true,
+            sftp_keepalive_secs: 25,
+            sftp_file_mode: String::new(),
         }
     }
 }
@@ -112,6 +157,34 @@ pub fn update(f: impl FnOnce(&mut AppSettings)) {
     });
 }
 
+/// Pushes the transfer/connection knobs to the engine.
+pub fn apply_engine_tuning() {
+    use std::sync::atomic::Ordering;
+    let s = get();
+    crate::engine::tuning::CONNECT_TIMEOUT_SECS.store(s.connect_timeout_secs.clamp(3, 120) as u64, Ordering::Relaxed);
+    crate::engine::tuning::SPEED_LIMIT_BPS.store(s.speed_limit_kbps as u64 * 1024, Ordering::Relaxed);
+    crate::engine::tuning::SFTP_USE_AGENT.store(s.sftp_use_agent, Ordering::Relaxed);
+    crate::engine::tuning::SFTP_FILE_MODE.store(parse_mode(&s.sftp_file_mode).unwrap_or(0), Ordering::Relaxed);
+}
+
+/// "644" / "0755" -> permission bits; None if not a valid octal mode.
+pub fn parse_mode(s: &str) -> Option<u32> {
+    let t = s.trim();
+    if t.is_empty() || t.len() > 4 {
+        return None;
+    }
+    u32::from_str_radix(t, 8).ok().filter(|m| *m <= 0o7777)
+}
+
+pub fn default_overwrite() -> crate::models::OverwritePolicy {
+    use crate::models::OverwritePolicy;
+    match get().default_overwrite.as_str() {
+        "skip" => OverwritePolicy::Skip,
+        "rename" => OverwritePolicy::Rename,
+        _ => OverwritePolicy::Overwrite,
+    }
+}
+
 /// Folder the local pane opens at start.
 pub fn local_start_dir() -> std::path::PathBuf {
     let s = get();
@@ -135,5 +208,14 @@ mod tests {
         assert_eq!(s.window_radius, 20);
         assert!(s.confirm_delete);
         assert_eq!(s.panel_tab, "log");
+        assert!(s.single_click_open);
+    }
+
+    #[test]
+    fn parses_octal_modes() {
+        assert_eq!(parse_mode("644"), Some(0o644));
+        assert_eq!(parse_mode("0755"), Some(0o755));
+        assert_eq!(parse_mode("9"), None);
+        assert_eq!(parse_mode(""), None);
     }
 }

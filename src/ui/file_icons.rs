@@ -115,6 +115,12 @@ fn file_icon(name: &str) -> Option<&'static str> {
 
 /// Sets `img` to the icon for an entry.
 pub fn apply(img: &gtk4::Image, name: &str, is_dir: bool) {
+    if !crate::settings::get().colored_icons {
+        // Plain style: monochrome symbolic icons that follow the text colour.
+        let icon = if is_dir { crate::ui::icons::FOLDER } else { crate::ui::icons::FILE };
+        img.set_icon_name(Some(crate::ui::icons::pick(icon)));
+        return;
+    }
     if is_dir {
         img.set_icon_name(Some(folder_icon(name)));
         return;
