@@ -1,12 +1,12 @@
 #![allow(dead_code)]
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 use ssh2::Session;
 use suppaftp::{FtpStream, NativeTlsConnector, NativeTlsFtpStream};
-use crate::models::{FileItem, Protocol};
+use crate::models::{FileItem, OverwritePolicy, Protocol, ServerProfile};
 
 pub enum ClientConnection {
     Ftp(FtpStream),
@@ -34,6 +34,19 @@ impl TransferError {
             Self::Message(m) => m,
         }
     }
+}
+
+pub fn expand_tilde(input: &str) -> PathBuf {
+    let trimmed = input.trim();
+    if trimmed == "~" {
+        return dirs::home_dir().unwrap_or_else(|| PathBuf::from(trimmed));
+    }
+    if let Some(rest) = trimmed.strip_prefix("~/") {
+        if let Some(home) = dirs::home_dir() {
+            return home.join(rest);
+        }
+    }
+    PathBuf::from(trimmed)
 }
 
 fn copy_with_progress<R: Read, W: Write, F: FnMut(u64)>(
@@ -102,28 +115,64 @@ impl BackendEngine {
         user: &str,
         pass: &str,
     ) -> Result<ClientConnection, String> {
-        let (clean_host, override_port) = Self::sanitize_host(host);
-        let actual_port = override_port.unwrap_or(port);
+        let profile = ServerProfile {
+            id: String::new(),
+            name: host.to_string(),
+            host: host.to_string(),
+            port,
+            user: user.to_string(),
+            password: Some(pass.to_string()),
+            proto,
+            default_remote_dir: None,
+            default_local_dir: None,
+            ssh_key_path: None,
+            show_hidden: false,
+            passive_mode: true,
+            overwrite_policy: OverwritePolicy::Overwrite,
+            allow_insecure_tls: false,
+        };
+        Self::connect_profile(&profile)
+    }
 
-        match proto {
+    pub fn connect_profile(profile: &ServerProfile) -> Result<ClientConnection, String> {
+        let (clean_host, override_port) = Self::sanitize_host(&profile.host);
+        let actual_port = override_port.unwrap_or(profile.port);
+        let pass = profile.password.as_deref().unwrap_or("");
+        let ftp_mode = if profile.passive_mode {
+            suppaftp::Mode::Passive
+        } else {
+            suppaftp::Mode::Active
+        };
+
+        match profile.proto {
             Protocol::Ftp => {
                 let addr = format!("{}:{}", clean_host, actual_port);
                 let mut ftp = FtpStream::connect(&addr).map_err(|e| format!("FTP Bağlantı Hatası: {}", e))?;
-                ftp.login(user, pass).map_err(|e| format!("FTP Giriş Başarısız: {}", e))?;
-                ftp.set_mode(suppaftp::Mode::Passive);
+                ftp.login(profile.user.as_str(), pass).map_err(|e| format!("FTP Giriş Başarısız: {}", e))?;
+                ftp.set_mode(ftp_mode);
                 Ok(ClientConnection::Ftp(ftp))
             }
             Protocol::Ftps => {
                 let addr = format!("{}:{}", clean_host, actual_port);
                 let ftp = NativeTlsFtpStream::connect(&addr).map_err(|e| format!("FTPS Bağlantı Hatası: {}", e))?;
                 let connector = native_tls::TlsConnector::builder()
-                    .danger_accept_invalid_certs(true)
+                    .danger_accept_invalid_certs(profile.allow_insecure_tls)
                     .build()
                     .map_err(|e| format!("TLS Yapılandırma Hatası: {}", e))?;
-                let mut ftps = ftp.into_secure(NativeTlsConnector::from(connector), &clean_host)
-                    .map_err(|e| format!("TLS El Sıkışması Başarısız: {}", e))?;
-                ftps.login(user, pass).map_err(|e| format!("FTPS Giriş Başarısız: {}", e))?;
-                ftps.set_mode(suppaftp::Mode::Passive);
+                let mut ftps = ftp
+                    .into_secure(NativeTlsConnector::from(connector), &clean_host)
+                    .map_err(|e| {
+                        if profile.allow_insecure_tls {
+                            format!("TLS El Sıkışması Başarısız: {}", e)
+                        } else {
+                            format!(
+                                "TLS El Sıkışması Başarısız: {} (Kendinden imzalı sertifika kullanıyorsanız sunucu ayarlarından TLS doğrulamasını esnetebilirsiniz.)",
+                                e
+                            )
+                        }
+                    })?;
+                ftps.login(profile.user.as_str(), pass).map_err(|e| format!("FTPS Giriş Başarısız: {}", e))?;
+                ftps.set_mode(ftp_mode);
                 Ok(ClientConnection::Ftps(ftps))
             }
             Protocol::Sftp => {
@@ -133,14 +182,49 @@ impl BackendEngine {
                 sess.set_tcp_stream(tcp);
                 sess.handshake().map_err(|e| format!("SSH El Sıkışması Başarısız: {}", e))?;
 
-                sess.userauth_password(user, pass)
-                    .map_err(|e| format!("SSH Kimlik Doğrulama Başarısız: {}", e))?;
+                let key_raw = profile.ssh_key_path.as_deref().unwrap_or("").trim();
+                if !key_raw.is_empty() {
+                    let key_path = expand_tilde(key_raw);
+                    if !key_path.exists() {
+                        return Err(format!("SSH özel anahtar dosyası bulunamadı: {}", key_path.display()));
+                    }
+                    let passphrase = (!pass.is_empty()).then_some(pass);
+                    sess.userauth_pubkey_file(&profile.user, None, &key_path, passphrase)
+                        .map_err(|e| format!("SSH Anahtar Doğrulama Başarısız: {}", e))?;
+                } else if pass.is_empty() {
+                    if let Err(agent_err) = sess.userauth_agent(&profile.user) {
+                        return Err(format!(
+                            "Parola veya SSH anahtarı girilmedi; ssh-agent doğrulaması da başarısız oldu: {}",
+                            agent_err
+                        ));
+                    }
+                } else {
+                    sess.userauth_password(&profile.user, pass)
+                        .map_err(|e| format!("SSH Kimlik Doğrulama Başarısız: {}", e))?;
+                }
+
                 if !sess.authenticated() {
                     return Err("Kimlik doğrulama reddedildi.".to_string());
                 }
 
                 let sftp = sess.sftp().map_err(|e| format!("SFTP Kanalı Açılamadı: {}", e))?;
                 Ok(ClientConnection::Sftp { session: sess, sftp })
+            }
+        }
+    }
+
+    pub fn remote_file_exists(conn: &mut ClientConnection, remote_dir: &str, name: &str) -> bool {
+        let full = if remote_dir == "/" {
+            format!("/{}", name)
+        } else {
+            format!("{}/{}", remote_dir.trim_end_matches('/'), name)
+        };
+        match conn {
+            ClientConnection::Sftp { sftp, .. } => sftp.stat(Path::new(&full)).is_ok(),
+            ClientConnection::Ftp(_) | ClientConnection::Ftps(_) => {
+                Self::list_directory(conn, remote_dir)
+                    .map(|items| items.iter().any(|it| it.name == name))
+                    .unwrap_or(false)
             }
         }
     }

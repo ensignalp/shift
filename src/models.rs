@@ -45,6 +45,19 @@ impl Protocol {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum OverwritePolicy {
+    #[default]
+    Overwrite,
+    Skip,
+    Rename,
+}
+
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerProfile {
     pub id: String,
@@ -56,6 +69,16 @@ pub struct ServerProfile {
     pub proto: Protocol,
     pub default_remote_dir: Option<String>,
     pub default_local_dir: Option<String>,
+    #[serde(default)]
+    pub ssh_key_path: Option<String>,
+    #[serde(default)]
+    pub show_hidden: bool,
+    #[serde(default = "default_true")]
+    pub passive_mode: bool,
+    #[serde(default)]
+    pub overwrite_policy: OverwritePolicy,
+    #[serde(default)]
+    pub allow_insecure_tls: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use gtk4::prelude::*;
 
-use crate::models::{Protocol, ServerProfile};
+use crate::models::{OverwritePolicy, Protocol, ServerProfile};
 use crate::server_store::ServerStore;
 use crate::ui::icons;
 use crate::ui::widgets::{self, Field};
@@ -103,6 +103,10 @@ struct Editor {
     key: gtk4::Entry,
     def_local: gtk4::Entry,
     def_remote: gtk4::Entry,
+    show_hidden: gtk4::CheckButton,
+    transfer_mode: gtk4::DropDown,
+    overwrite: gtk4::DropDown,
+    allow_insecure_tls: gtk4::CheckButton,
     btn_delete: gtk4::Button,
 }
 
@@ -119,8 +123,17 @@ impl Editor {
                 self.host.set_text(&p.host);
                 self.user.set_text(&p.user);
                 self.password.set_text(p.password.as_deref().unwrap_or(""));
+                self.key.set_text(p.ssh_key_path.as_deref().unwrap_or(""));
                 self.def_local.set_text(p.default_local_dir.as_deref().unwrap_or(""));
                 self.def_remote.set_text(p.default_remote_dir.as_deref().unwrap_or("/"));
+                self.show_hidden.set_active(p.show_hidden);
+                self.transfer_mode.set_selected(if p.passive_mode { 0 } else { 1 });
+                self.overwrite.set_selected(match p.overwrite_policy {
+                    OverwritePolicy::Overwrite => 0,
+                    OverwritePolicy::Skip => 1,
+                    OverwritePolicy::Rename => 2,
+                });
+                self.allow_insecure_tls.set_active(p.allow_insecure_tls);
                 self.btn_delete.set_visible(true);
             }
             None => {
@@ -131,8 +144,13 @@ impl Editor {
                 self.host.set_text("");
                 self.user.set_text("");
                 self.password.set_text("");
-                self.def_local.set_text("~/Projeler");
-                self.def_remote.set_text("/var/www/html");
+                self.key.set_text("");
+                self.def_local.set_text("");
+                self.def_remote.set_text("/");
+                self.show_hidden.set_active(false);
+                self.transfer_mode.set_selected(0);
+                self.overwrite.set_selected(0);
+                self.allow_insecure_tls.set_active(false);
                 self.btn_delete.set_visible(false);
             }
         }
@@ -162,6 +180,9 @@ impl Editor {
             .as_ref()
             .map(|p| p.id.clone())
             .unwrap_or_else(|| format!("{}_{}", host, user));
+        let key_val = self.key.text().trim().to_string();
+        let local_val = self.def_local.text().trim().to_string();
+        let remote_val = self.def_remote.text().trim().to_string();
         Some(ServerProfile {
             id,
             name: if name.is_empty() { host.clone() } else { name },
@@ -170,8 +191,17 @@ impl Editor {
             user,
             password: Some(self.password.text().to_string()),
             proto,
-            default_remote_dir: Some(self.def_remote.text().trim().to_string()),
-            default_local_dir: Some(self.def_local.text().trim().to_string()),
+            default_remote_dir: if remote_val.is_empty() { Some("/".into()) } else { Some(remote_val) },
+            default_local_dir: (!local_val.is_empty()).then_some(local_val),
+            ssh_key_path: (!key_val.is_empty()).then_some(key_val),
+            show_hidden: self.show_hidden.is_active(),
+            passive_mode: self.transfer_mode.selected() == 0,
+            overwrite_policy: match self.overwrite.selected() {
+                1 => OverwritePolicy::Skip,
+                2 => OverwritePolicy::Rename,
+                _ => OverwritePolicy::Overwrite,
+            },
+            allow_insecure_tls: self.allow_insecure_tls.is_active(),
         })
     }
 }
@@ -419,6 +449,11 @@ impl HostsPage {
                             proto,
                             default_remote_dir: Some(path.clone()),
                             default_local_dir: None,
+                            ssh_key_path: None,
+                            show_hidden: false,
+                            passive_mode: true,
+                            overwrite_policy: OverwritePolicy::Overwrite,
+                            allow_insecure_tls: false,
                         };
                         if v[1] == "1" {
                             ServerStore::new().add_server(profile.clone());
@@ -555,27 +590,28 @@ impl HostsPage {
             field("SSH anahtarı", &key_box).upcast_ref(),
         ]));
 
-        // Advanced (former site manager tabs)
-        let def_local = widgets::entry("~/Projeler");
-        let def_remote = widgets::entry("/var/www/html");
-        let (sync_box, _) = widgets::check("Eşzamanlı gezinme", Some("Yerel ve uzak tarafta aynı anda dizin değiştir"), false);
-        let (hidden_box, _) = widgets::check("Gizli dosyaları her zaman göster", None, false);
+        // Advanced options
+        let def_local = widgets::entry("");
+        def_local.set_placeholder_text(Some("Boşsa sistem İndirilenler klasörü"));
+        let def_remote = widgets::entry("/");
+        let (hidden_box, show_hidden) = widgets::check("Gizli dosyaları her zaman göster", None, false);
+        let transfer_mode = widgets::dropdown(&["Pasif (önerilen)", "Aktif"]);
+        let overwrite = widgets::dropdown(&["Üzerine yaz", "Atla", "Yeniden adlandır"]);
+        let (tls_box, allow_insecure_tls) = widgets::check(
+            "Kendinden imzalı TLS sertifikalarına izin ver",
+            Some("Yalnızca güvendiğiniz FTPS sunucuları için açın"),
+            false,
+        );
         let adv = gtk4::Box::builder().orientation(gtk4::Orientation::Vertical).spacing(12).margin_top(10).build();
         adv.append(&card(&[
-            field("Varsayılan yerel dizin", &def_local).upcast_ref(),
+            field("Varsayılan indirme klasörü", &def_local).upcast_ref(),
             field("Varsayılan uzak dizin", &def_remote).upcast_ref(),
-            sync_box.upcast_ref(),
             hidden_box.upcast_ref(),
         ]));
         adv.append(&card(&[
-            field("Aktarım modu", &widgets::dropdown(&["Pasif (önerilen)", "Aktif", "Varsayılan"])).upcast_ref(),
-            field("İndirme sınırı", &widgets::dropdown(&["Sınırsız", "500 KB/s", "1 MB/s", "5 MB/s"])).upcast_ref(),
-            field("Yükleme sınırı", &widgets::dropdown(&["Sınırsız", "500 KB/s", "1 MB/s", "5 MB/s"])).upcast_ref(),
-            field("Dosya zaten varsa", &widgets::dropdown(&["Üzerine yaz", "Atla", "Yeniden adlandır", "Sor"])).upcast_ref(),
-        ]));
-        adv.append(&card(&[
-            field("Karakter kodlaması", &widgets::dropdown(&["Otomatik / UTF-8", "ISO-8859-9 (Türkçe Latin-5)", "Windows-1254 (Türkçe)"])).upcast_ref(),
-            field("Proxy", &widgets::dropdown(&["Yok", "SOCKS5", "HTTP/1.1", "FTP proxy"])).upcast_ref(),
+            field("FTP aktarım modu", &transfer_mode).upcast_ref(),
+            field("Hedefte aynı dosya varsa", &overwrite).upcast_ref(),
+            tls_box.upcast_ref(),
         ]));
         let expander = gtk4::Expander::builder().label("GELİŞMİŞ").child(&adv).build();
         body.append(&expander);
@@ -626,6 +662,10 @@ impl HostsPage {
             key,
             def_local,
             def_remote,
+            show_hidden,
+            transfer_mode,
+            overwrite,
+            allow_insecure_tls,
             btn_delete,
         }
     }

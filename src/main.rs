@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use gtk4::prelude::*;
 use ui::widgets::{self, Field, Toaster};
-use models::{FileItem, ServerProfile};
+use models::{FileItem, OverwritePolicy, ServerProfile};
 use engine::{BackendEngine, ClientConnection};
 use ui::explorer::ExplorerView;
 use ui::hosts::HostsPage;
@@ -23,7 +23,7 @@ const APP_ID: &str = "com.ensignsoft.Shift";
 // Global Async Action Messages from Worker Thread to Main UI Thread
 pub enum AppEvent {
     Log(String, String),
-    Connected(u64, String, String, Vec<FileItem>),
+    Connected(u64, String, String, bool, Vec<FileItem>),
     DirectoryListed(u64, String, Vec<FileItem>),
     Toast(String),
     Error(String),
@@ -110,6 +110,7 @@ fn build_ui(app: &gtk4::Application) {
         .build();
 
     let active_connection: Arc<Mutex<Option<ClientConnection>>> = Arc::new(Mutex::new(None));
+    let active_profile: Arc<Mutex<Option<ServerProfile>>> = Arc::new(Mutex::new(None));
     let connection_gen = Arc::new(AtomicU64::new(0));
     let log_rev = Rc::new(LogPage::new());
     let transfers = Rc::new(TransfersPage::new());
@@ -148,6 +149,7 @@ fn build_ui(app: &gtk4::Application) {
     };
 
     let conn_up = Arc::clone(&active_connection);
+    let prof_up = Arc::clone(&active_profile);
     let gen_up = Arc::clone(&connection_gen);
     let tx_up = tx.clone();
     let win_up = window.clone();
@@ -158,6 +160,7 @@ fn build_ui(app: &gtk4::Application) {
             .modal(true)
             .build();
         let conn = Arc::clone(&conn_up);
+        let prof = Arc::clone(&prof_up);
         let gen = Arc::clone(&gen_up);
         let tx = tx_up.clone();
         let tr = Rc::clone(&tr_up);
@@ -165,23 +168,23 @@ fn build_ui(app: &gtk4::Application) {
         dialog.open(Some(&win_up), gio::Cancellable::NONE, move |result| {
             if let Ok(file) = result {
                 if let Some(path) = file.path() {
-                    let file_name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-                    let remote_file_path = if remote_dir == "/" {
-                        format!("/{}", file_name)
-                    } else {
-                        format!("{}/{}", remote_dir.trim_end_matches('/'), file_name)
-                    };
+                    let orig_name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+                    let policy = prof
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .as_ref()
+                        .map(|p| p.overwrite_policy)
+                        .unwrap_or(OverwritePolicy::Overwrite);
                     let tx = tx.clone();
                     let conn = Arc::clone(&conn);
                     let gen = Arc::clone(&gen);
                     let expected_gen = gen.load(Ordering::Relaxed);
                     let r_dir = remote_dir.clone();
-                    let _ = tx.send_blocking(AppEvent::Log("status".into(), format!("Yükleniyor: {} -> {}", path.display(), remote_file_path)));
                     let tid = next_transfer_id();
                     let cancel_flag = Arc::new(AtomicBool::new(false));
                     tr.register_cancel(tid, Arc::clone(&cancel_flag));
                     let total_hint = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-                    let _ = tx.send_blocking(AppEvent::Transfer(tid, file_name.clone(), true, TransferState::Running {
+                    let _ = tx.send_blocking(AppEvent::Transfer(tid, orig_name.clone(), true, TransferState::Running {
                         transferred: 0,
                         total: total_hint,
                         speed_bps: 0.0,
@@ -189,10 +192,26 @@ fn build_ui(app: &gtk4::Application) {
                     std::thread::spawn(move || {
                         let mut lock = conn.lock().unwrap_or_else(|e| e.into_inner());
                         if gen.load(Ordering::Relaxed) != expected_gen {
-                            let _ = tx.send_blocking(AppEvent::Transfer(tid, file_name, true, TransferState::Cancelled));
+                            let _ = tx.send_blocking(AppEvent::Transfer(tid, orig_name, true, TransferState::Cancelled));
                             return;
                         }
                         if let Some(ref mut c) = *lock {
+                            let mut file_name = orig_name.clone();
+                            if policy != OverwritePolicy::Overwrite && BackendEngine::remote_file_exists(c, &r_dir, &file_name) {
+                                if policy == OverwritePolicy::Skip {
+                                    let _ = tx.send_blocking(AppEvent::Transfer(tid, file_name.clone(), true, TransferState::Cancelled));
+                                    let _ = tx.send_blocking(AppEvent::Log("status".into(), format!("Atlandı (zaten var): {}", file_name)));
+                                    let _ = tx.send_blocking(AppEvent::Toast(format!("Dosya zaten var, atlandı: {}", file_name)));
+                                    return;
+                                }
+                                file_name = unique_remote_name(c, &r_dir, &orig_name);
+                            }
+                            let remote_file_path = if r_dir == "/" {
+                                format!("/{}", file_name)
+                            } else {
+                                format!("{}/{}", r_dir.trim_end_matches('/'), file_name)
+                            };
+                            let _ = tx.send_blocking(AppEvent::Log("status".into(), format!("Yükleniyor: {} -> {}", path.display(), remote_file_path)));
                             let started = std::time::Instant::now();
                             let tx_p = tx.clone();
                             let name_p = file_name.clone();
@@ -233,22 +252,49 @@ fn build_ui(app: &gtk4::Application) {
     };
 
     let conn_dl = Arc::clone(&active_connection);
+    let prof_dl = Arc::clone(&active_profile);
     let gen_dl = Arc::clone(&connection_gen);
     let tx_dl = tx.clone();
     let tr_dl = Rc::clone(&transfers);
     let on_download = move |item: FileItem| {
-        let download_dir = dirs::download_dir().unwrap_or_else(|| {
-            let mut p = dirs::home_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
-            p.push("Downloads");
-            p
+        let (custom_dir, policy) = {
+            let lock = prof_dl.lock().unwrap_or_else(|e| e.into_inner());
+            let dir = lock
+                .as_ref()
+                .and_then(|p| p.default_local_dir.as_deref())
+                .map(str::trim)
+                .filter(|d| !d.is_empty())
+                .map(engine::expand_tilde);
+            let pol = lock.as_ref().map(|p| p.overwrite_policy).unwrap_or(OverwritePolicy::Overwrite);
+            (dir, pol)
+        };
+        let download_dir = custom_dir.unwrap_or_else(|| {
+            dirs::download_dir().unwrap_or_else(|| {
+                let mut p = dirs::home_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
+                p.push("Downloads");
+                p
+            })
         });
         let _ = std::fs::create_dir_all(&download_dir);
-        let local_path = download_dir.join(&item.name);
+        let mut local_path = download_dir.join(&item.name);
+        if local_path.exists() {
+            match policy {
+                OverwritePolicy::Skip => {
+                    let _ = tx_dl.send_blocking(AppEvent::Log("status".into(), format!("Atlandı (yerel dosya zaten var): {}", local_path.display())));
+                    let _ = tx_dl.send_blocking(AppEvent::Toast(format!("Dosya zaten var, atlandı: {}", item.name)));
+                    return;
+                }
+                OverwritePolicy::Rename => {
+                    local_path = unique_local_path(&download_dir, &item.name);
+                }
+                OverwritePolicy::Overwrite => {}
+            }
+        }
         let tx = tx_dl.clone();
         let conn = Arc::clone(&conn_dl);
         let gen = Arc::clone(&gen_dl);
         let expected_gen = gen.load(Ordering::Relaxed);
-        let item_name = item.name.clone();
+        let item_name = local_path.file_name().unwrap_or_default().to_string_lossy().to_string();
         let item_path = item.path.clone();
         let item_size = item.size;
         let local_disp = local_path.display().to_string();
@@ -478,10 +524,12 @@ fn build_ui(app: &gtk4::Application) {
     // Global Connect Logic
     let do_connect = {
         let conn_shared = Arc::clone(&active_connection);
+        let prof_shared = Arc::clone(&active_profile);
         let gen_shared = Arc::clone(&connection_gen);
         let tx = tx.clone();
         move |srv: ServerProfile| {
             let conn_shared = Arc::clone(&conn_shared);
+            let prof_shared = Arc::clone(&prof_shared);
             let gen_shared = Arc::clone(&gen_shared);
             let my_gen = gen_shared.fetch_add(1, Ordering::Relaxed) + 1;
             let tx = tx.clone();
@@ -498,8 +546,7 @@ fn build_ui(app: &gtk4::Application) {
             ));
 
             std::thread::spawn(move || {
-                let pass = srv.password.as_deref().unwrap_or("");
-                match BackendEngine::connect(srv.proto, &srv.host, srv.port, &srv.user, pass) {
+                match BackendEngine::connect_profile(&srv) {
                     Ok(mut conn) => {
                         if gen_shared.load(Ordering::Relaxed) != my_gen {
                             return;
@@ -518,11 +565,15 @@ fn build_ui(app: &gtk4::Application) {
                         if gen_shared.load(Ordering::Relaxed) != my_gen {
                             return;
                         }
+                        let show_hidden = srv.show_hidden;
+                        let banner = format!("{}@{}:{}", srv.user, srv.host, srv.port);
+                        *prof_shared.lock().unwrap_or_else(|e| e.into_inner()) = Some(srv);
                         *conn_shared.lock().unwrap_or_else(|e| e.into_inner()) = Some(conn);
                         let _ = tx.send_blocking(AppEvent::Connected(
                             my_gen,
-                            format!("{}@{}:{}", srv.user, srv.host, srv.port),
+                            banner,
                             resolved_dir,
+                            show_hidden,
                             items,
                         ));
                     }
@@ -667,7 +718,7 @@ fn build_ui(app: &gtk4::Application) {
         while let Ok(event) = rx.try_recv() {
             match event {
                 AppEvent::Log(lvl, msg) => log_event.append_log(&lvl, &msg),
-                AppEvent::Connected(ev_gen, server_str, start_dir, items) => {
+                AppEvent::Connected(ev_gen, server_str, start_dir, show_hidden, items) => {
                     if gen_event.load(Ordering::Relaxed) != ev_gen {
                         continue;
                     }
@@ -676,6 +727,7 @@ fn build_ui(app: &gtk4::Application) {
                     conn_dot_ev.add_css_class("online");
                     win_event.set_title(Some(&format!("{} — Shift", server_str)));
                     exp_event.reset_history();
+                    exp_event.set_show_hidden(show_hidden);
                     exp_event.set_items(&start_dir, items);
                     nav_files_ev.set_sensitive(true);
                     nav_files_ev.set_tooltip_text(None);
@@ -711,6 +763,7 @@ fn build_ui(app: &gtk4::Application) {
 
     // Disconnect (non-blocking: UI responds immediately, old connection drops in background)
     let conn_disc = Arc::clone(&active_connection);
+    let prof_disc = Arc::clone(&active_profile);
     let gen_disc = Arc::clone(&connection_gen);
     let (win_disc, log_disc) = (window.clone(), Rc::clone(&log_rev));
     let (conn_title_d, conn_dot_d, nav_hosts_d, nav_files_d) = (conn_title.clone(), conn_dot.clone(), nav_hosts.clone(), nav_files.clone());
@@ -719,6 +772,7 @@ fn build_ui(app: &gtk4::Application) {
     btn_disconnect.connect_clicked(move |_| {
         tr_disc.cancel_all();
         gen_disc.fetch_add(1, Ordering::Relaxed);
+        *prof_disc.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let conn_bg = Arc::clone(&conn_disc);
         std::thread::spawn(move || {
             let old = conn_bg.lock().unwrap_or_else(|e| e.into_inner()).take();
@@ -855,4 +909,35 @@ fn debug_snapshot(window: &gtk4::ApplicationWindow, path: String) {
             app.quit();
         }
     });
+}
+
+fn split_stem_ext(name: &str) -> (&str, &str) {
+    if let Some(dot) = name.rfind('.') {
+        if dot > 0 {
+            return (&name[..dot], &name[dot..]);
+        }
+    }
+    (name, "")
+}
+
+fn unique_local_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let (stem, ext) = split_stem_ext(name);
+    for idx in 1..10_000 {
+        let candidate = dir.join(format!("{} ({}){}", stem, idx, ext));
+        if !candidate.exists() {
+            return candidate;
+        }
+    }
+    dir.join(name)
+}
+
+fn unique_remote_name(conn: &mut ClientConnection, remote_dir: &str, name: &str) -> String {
+    let (stem, ext) = split_stem_ext(name);
+    for idx in 1..10_000 {
+        let candidate = format!("{}_{}{}", stem, idx, ext);
+        if !BackendEngine::remote_file_exists(conn, remote_dir, &candidate) {
+            return candidate;
+        }
+    }
+    name.to_string()
 }
