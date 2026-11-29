@@ -1,95 +1,206 @@
 <p align="center">
-  <img src="data/icons/hicolor/128x128/apps/com.ensignsoft.Shift.png" width="96" alt="Shift logosu">
+  <img src="data/icons/hicolor/128x128/apps/com.ensignsoft.Shift.png" width="104" alt="Shift logosu">
 </p>
 
 <h1 align="center">Shift</h1>
 
 <p align="center">
-  FTP, FTPS ve SFTP için modern, hafif masaüstü dosya aktarım istemcisi.<br>
-  Rust + GTK4 · GNOME, KDE Plasma, XFCE ve diğer Linux masaüstlerinde aynı görünüm.
+  <b>FTP, FTPS ve SFTP için modern, hafif Linux dosya aktarım istemcisi.</b><br>
+  Yerel ve uzak iki panel · sürükle-bırak · kopmayan bağlantı · Rust + GTK 4
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/sunucular.png" width="720" alt="Sunucular sayfası: hızlı bağlantı çubuğu ve sunucu kartları">
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Linux-2b2d31?style=flat-square">
+  <img alt="Protokoller" src="https://img.shields.io/badge/FTP%20·%20FTPS%20·%20SFTP-3b82f6?style=flat-square">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-stable-b7410e?style=flat-square">
+  <img alt="GTK" src="https://img.shields.io/badge/GTK-4.12%2B-4a86cf?style=flat-square">
+  <img alt="Paketler" src="https://img.shields.io/badge/AppImage%20·%20RPM%20·%20DEB-22a35a?style=flat-square">
 </p>
 
-| Dosyalar: yerel ve uzak panel, altta günlük | Ayarlar |
-| --- | --- |
-| <img src="docs/screenshots/dosyalar.png" width="420" alt="Dosyalar sayfası: solda yerel, sağda uzak panel, altta günlük paneli"> | <img src="docs/screenshots/ayarlar.png" width="420" alt="Ayarlar penceresi: sekmeler, tema, vurgu rengi, pencere köşeleri"> |
+<p align="center">
+  <img src="docs/screenshots/aktarimlar.png" width="820" alt="Shift: solda yerel, sağda uzak dosya paneli, altta tamamlanmış bir yüklemeyi gösteren Aktarımlar paneli">
+</p>
 
-<p align="center"><img src="docs/screenshots/duzenle-acik.png" width="420" alt="Açık temada sağdan açılan sunucu düzenleme paneli"></p>
+---
+
+## İçindekiler
+
+- [Neden Shift?](#neden-shift)
+- [Ekran görüntüleri](#ekran-görüntüleri)
+- [Özellikler](#özellikler)
+- [Kurulum](#kurulum)
+- [Kullanım ve kısayollar](#kullanım-ve-kısayollar)
+- [Ayarlar](#ayarlar)
+- [Veriler ve güvenlik](#veriler-ve-güvenlik)
+- [Kaynaktan derleme](#kaynaktan-derleme)
+- [Geliştirme](#geliştirme)
+- [Bilinen eksikler](#bilinen-eksikler)
+- [Lisans ve teşekkürler](#lisans-ve-teşekkürler)
+
+## Neden Shift?
+
+- **Tek pencerede iki taraf:** solda bilgisayarınız, sağda sunucu. Dosyayı sürükleyin, bırakın.
+- **Paylaşımlı hostinglerde kopmaz:** 60 saniyede bağlantıyı kesen sunucularda (ör. Pure-FTPd) bağlantıyı canlı tutar, kopmuşsa sessizce yeniden bağlanır.
+- **Hafif:** tek bir ~4 MB ikili; Electron yok, libadwaita yok. Sistemdeki GTK 4'ü kullanır.
+- **Her masaüstünde aynı görünüm:** GNOME, KDE Plasma, XFCE, Cinnamon… Açık/koyu temayı ve vurgu rengini masaüstünden alır.
+- **Yalnızca dosya aktarımına odaklı:** terminal, eklenti, hesap yok.
+
+## Ekran görüntüleri
+
+| Sunucular ve hızlı bağlantı | Dosyalar (koyu) |
+| --- | --- |
+| <img src="docs/screenshots/sunucular.png" width="420" alt="Sunucu kartları ve hızlı bağlantı çubuğu"> | <img src="docs/screenshots/dosyalar.png" width="420" alt="Yerel ve uzak panel, dosya türüne göre simgeler"> |
+| **Dosyalar (açık tema)** | **Sunucu düzenleyici** |
+| <img src="docs/screenshots/dosyalar-acik.png" width="420" alt="Açık temada iki panel"> | <img src="docs/screenshots/duzenle-acik.png" width="420" alt="Sağdan açılan yüzen sunucu düzenleyici"> |
+| **Ayarlar — Görünüm** | **Ayarlar — FTP** |
+| <img src="docs/screenshots/ayarlar.png" width="420" alt="Ayarlar penceresi, Görünüm sekmesi"> | <img src="docs/screenshots/ayarlar-ftp.png" width="420" alt="Ayarlar penceresi, FTP sekmesi"> |
+| **Ayarlar — Hakkında** | **Sağ tık menüsü** |
+| <img src="docs/screenshots/ayarlar-hakkinda.png" width="420" alt="Hakkında sekmesi"> | <img src="docs/screenshots/sag-tik-menu.png" width="260" alt="Seçili öğe başlıklı sağ tık menüsü"> |
 
 ## Özellikler
 
-- **Sunucular** — kayıtlı sunucular kart ızgarasında; karta tıklayınca bağlanır. Protokole göre renkli simge (SFTP mavi, FTP turuncu, FTPS yeşil).
-- **Hızlı bağlantı** — üstteki çubuğa `sftp://root@192.168.1.10:22/var/www` gibi bir adres yazıp Enter. Protokol, kullanıcı, port ve başlangıç dizini adresten okunur; parola sorulur, istenirse sunucu kaydedilir.
-- **Sunucu düzenleyici** — sağdan kayarak açılan yüzen panel: etiket, adres, protokol, port, kullanıcı, parola, SSH anahtarı (veya `ssh-agent`) ve "Gelişmiş" bölümünde varsayılan dizinler, gizli dosya tercihi, FTP pasif/aktif modu, çakışma politikası (üzerine yaz/atla/yeniden adlandır) ve FTPS TLS sertifika seçeneği.
-- **Dosyalar (iki panel)** — solda **Yerel**, sağda **Uzak**. Satırları paneller arasında **sürükleyip bırakarak** yükleyin/indirin; bir klasör satırına bırakılırsa o klasöre gider (hedef, sürüklerken "Yükle → /yol" ipucuyla gösterilir). Dosya yöneticisinden uzak panele de bırakılabilir. Klasörlere tek tıkla girilir (Ayarlar'dan çift tıka çevrilebilir), dosyalar tıkla seçilir, çift tıkla açılır. Çoklu seçim için araç çubuğundaki **Seç** düğmesi (satırlarda seçim daireleri ve üstte "N seçili · Tümü · Yükle · Sil · Bitti" çubuğu, Esc ile çıkış) veya Ctrl/Shift+tık; boş alandan sürükleyerek kutu seçimi. Geri/ileri/üst, yol çubuğu, arama (`Ctrl+F`), yenileme (`F5`), yeniden adlandırma (`F2`), silme (`Delete`), sağ tık menüsü. Klasörler içerikleriyle aktarılır; yerelde silinenler çöp kutusuna gider.
-- **Kopmayan bağlantı** — boşta kalan bağlantı ayarlanabilir aralıkla (varsayılan 25 sn) `NOOP` ile canlı tutulur, bağlantı ve okuma işlemlerinde zaman aşımı vardır; sunucu yine de kapatırsa (ör. Pure-FTPd'nin 60 sn sınırı) bir sonraki işlemde kayıtlı profille otomatik yeniden bağlanılır.
-- **Alt panel** — **Günlük** (renkli komut/yanıt kaydı) ve **Aktarımlar** (canlı ilerleme, hız, iptal) sekmeleri. Kenarından sürüklenerek yüksekliği ayarlanır, `Ctrl+J` veya etkin sekmeye tıklayınca kapanır; kapalıyken son günlük satırı durum çubuğu gibi görünür.
-- **Ayarlar** (`Ctrl+,`, modal pencere) — **Görünüm** (tema, vurgu rengi, pencere köşesi ve kart köşesi ayrı, yoğunluk, başlık çubuğu, renkli/sade dosya simgeleri, kenar çubuğu ve alt panel), **Davranış** (tek/çift tıkla klasör açma, klasörler önce, tarih biçimi, yerel gizli dosyalar, başlangıç klasörü, silmeden önce sorma, açılışta son sunucuya bağlanma), **Aktarımlar** (hız sınırı, yeni sunucularda çakışma politikası, bildirimler), **FTP** (bağlantı zaman aşımı, canlı tutma aralığı, pasif mod ve FTPS doğrulama varsayılanları), **SFTP** (varsayılan SSH anahtarı, ssh-agent, canlı tutma, yüklenen dosya izinleri) ve **Hakkında** (sürüm, sistem bilgisi, kopyalanabilir hata raporu bilgisi, lisanslar).
-- **Tasarım** — yüzen kartlar (kenar çubuğu `Ctrl+B` ile gizlenebilir, alt panel `Ctrl+J`), kartlar arası 3 px boşluk, segmentli seçiciler, Uiverse tabanlı anahtarlar, ince odak halkaları; sayfa, panel, menü ve bildirimlerde animasyon.
-- **Görünüm** — açık/koyu mod masaüstünü izler, vurgu rengi masaüstünden gelir (GNOME 47+, KDE Plasma 6) veya Ayarlar'dan seçilir, yazı tipi sistemin yazı tipidir.
-- **Masaüstüne uyum** — GNOME ailesinde başlık çubuğu uygulamanın içindedir; KDE, XFCE, MATE, Cinnamon gibi ortamlarda pencere başlığını ve düğmelerini masaüstü çizer (kendi düzeni ve temasıyla).
+### Sunucular
+- Kayıtlı sunucular kart ızgarasında; karta tıklayınca bağlanır. Protokole göre renkli simge.
+- **Hızlı bağlantı:** `sftp://root@192.168.1.10:22/var/www` yazıp Enter. Protokol, kullanıcı, port ve başlangıç dizini adresten okunur; parola sorulur, istenirse sunucu kaydedilir.
+- **Sunucu düzenleyici:** sağdan kayarak açılan yüzen panel. Etiket, adres, protokol, port, kullanıcı, parola, SSH anahtarı (veya `ssh-agent`); "Gelişmiş" bölümünde varsayılan yerel/uzak dizin, gizli dosyalar, FTP pasif/aktif mod, çakışma politikası (üzerine yaz / atla / yeniden adlandır) ve FTPS sertifika doğrulaması.
 
-## Gereksinimler
+### Dosyalar (iki panel)
+- Solda **Yerel**, sağda **Uzak** panel; ayırıcı sürüklenebilir, oran hatırlanır.
+- **Sürükle-bırak:** satırları paneller arasında sürükleyerek yükleyin/indirin. Bir klasör satırının üstüne bırakılırsa o klasöre gider; hedef, sürüklerken `Yükle → /yol` ipucuyla gösterilir. Dosya yöneticisinden uzak panele de bırakılabilir.
+- **Klasörler içerikleriyle** aktarılır (özyinelemeli), tek bir ilerleme satırında toplam boyutla.
+- **Tek tıkla klasöre gir** (Ayarlar'dan çift tıka çevrilebilir); dosyalar tıkla seçilir, çift tıkla açılır.
+- **Çoklu seçim:** araç çubuğundaki **Seç** düğmesi satırlarda seçim dairelerini açar ve üstte `N seçili · Tümü · Yükle · Sil · Bitti` çubuğunu gösterir (`Esc` ile çıkılır). Her zaman Ctrl/Shift+tık ve boş alandan sürükleyerek kutu seçimi de çalışır.
+- Geri / ileri / üst klasör, tıklanabilir yol çubuğu, arama, gizli dosyalar, yeni klasör, yeniden adlandırma, silme (yerelde çöp kutusuna), "Yolu kopyala".
+- **Dosya türüne göre simgeler:** kod ve yapılandırma dosyalarında VS Code'daki Material Icon Theme simgeleri (JS, TS, React, Python, Rust, Docker, `.env`, `package.json`…), `src`, `node_modules`, `.git` gibi bilinen klasörlere özel simgeler; PDF, ofis, resim, video ve arşivlerde masaüstünün kendi (ör. Adwaita) simgeleri.
 
-| | Sürüm |
+### Aktarımlar ve bağlantı
+- Canlı ilerleme çubuğu, aktarılan/toplam boyut, hız ve **iptal**.
+- **Hız sınırı** (KB/s) ve sunucu başına çakışma politikası.
+- **Kopmayan bağlantı:** boştaki bağlantıya ayarlanabilir aralıkla `NOOP`; sunucu yine de kapatmışsa bir sonraki işlemden önce kayıtlı profille otomatik yeniden bağlanma.
+- Bağlantı, okuma ve SSH el sıkışmasında **zaman aşımı** — yanıt vermeyen sunucuda donmaz, anlaşılır bir hata gösterir.
+- FTP/FTPS oturumları **ikili moda** (`TYPE I`) geçer; arşiv, resim gibi dosyalar bozulmadan aktarılır.
+- FTPS'te varsayılan olarak katı TLS sertifika doğrulaması.
+
+### Arayüz
+- Yüzen kartlar: kenar çubuğu (`Ctrl+B` ile gizlenir), dosya panelleri, alt panel (`Ctrl+J`).
+- **Alt panel:** Günlük (renkli komut/yanıt kaydı, kopyala/temizle) ve Aktarımlar sekmeleri; yüksekliği üst kenarından sürüklenir, kapalıyken son günlük satırı görünür.
+- Açık/koyu tema masaüstünü izler; vurgu rengi masaüstünden (GNOME 47+, KDE Plasma 6) veya 7 hazır renkten.
+- GNOME ailesinde başlık çubuğunu Shift çizer (yuvarlak köşeli pencere); KDE, XFCE gibi masaüstlerinde pencere yöneticisi çizer.
+- Sayfa, panel, menü ve bildirimlerde animasyonlar; Shift'e özel hata ve onay pencereleri.
+
+## Kurulum
+
+### Paketleri derleme
+
+Hazır paketler tek komutla üretilir (çıktılar `dist/` klasörüne yazılır):
+
+```bash
+APPIMAGETOOL=/yol/appimagetool-x86_64.AppImage packaging/build-packages.sh   # rpm + deb + AppImage
+packaging/build-packages.sh rpm deb                                          # yalnızca bazıları
+```
+
+`appimagetool`: <https://github.com/AppImage/appimagetool/releases>
+
+### AppImage (tüm dağıtımlar)
+
+```bash
+chmod +x Shift-1.0.0-x86_64.AppImage
+./Shift-1.0.0-x86_64.AppImage
+```
+
+FUSE yüklü değilse: `./Shift-1.0.0-x86_64.AppImage --appimage-extract-and-run`
+
+### Fedora / RHEL (RPM)
+
+```bash
+sudo dnf install ./shift-1.0.0-1.fc44.x86_64.rpm
+# aynı sürümün üzerine yeniden kurmak için: sudo dnf reinstall ./shift-1.0.0-1.fc44.x86_64.rpm
+```
+
+### Debian / Ubuntu (DEB)
+
+```bash
+sudo apt install ./shift_1.0.0_amd64.deb
+```
+
+Kurulan komut **`shift-client`**'tır (`shift` bir kabuk komutu olduğu için). Uygulama menüsünde **Shift** olarak görünür.
+
+### Sistem gereksinimleri
+
+| | |
 | --- | --- |
-| Rust | güncel stable (1.98 ile derlendi) |
-| GTK | 4.12+ (koyu modu masaüstünden otomatik izlemek için 4.20+ önerilir) |
-| Derleme araçları | `pkg-config`, `glib-compile-resources` (glib2 geliştirme paketi), OpenSSL geliştirme paketi |
+| GTK | 4.12 veya üzeri (pakete gömülü değildir, sistemdekini kullanır) |
+| OpenSSL | 3.x |
+| glibc | 2.38+ (Fedora 44'te derlenmiş paketler için): Fedora 39+, Ubuntu 24.04+, Debian 13+, güncel Arch |
 
-Fedora:
+Debian 12 (GTK 4.8) desteklenmez. Daha eski bir dağıtım için paketleri o dağıtımda derleyin.
+
+## Kullanım ve kısayollar
+
+| Kısayol | İşlev |
+| --- | --- |
+| `Ctrl+N` | Yeni sunucu |
+| `Ctrl+,` | Ayarlar |
+| `Ctrl+B` | Kenar çubuğunu gizle/göster |
+| `Ctrl+J` | Alt paneli (Günlük/Aktarımlar) aç/kapat |
+| `Alt+1` / `Alt+2` | Sunucular / Dosyalar |
+| `F5`, `Ctrl+R` | Klasörü yenile |
+| `Ctrl+F` | Klasörde ara |
+| `Alt+Yukarı`, `Backspace` | Üst klasör |
+| `Alt+Sol` / `Alt+Sağ` | Geri / ileri |
+| `F2` | Yeniden adlandır |
+| `Delete` | Sil (yerelde çöp kutusuna) |
+| `Ctrl+A` | Tümünü seç |
+| `Esc` | Seçim modundan çık |
+
+## Ayarlar
+
+Ayarlar modal bir pencerede, altı sekmede. Değişiklikler anında uygulanır ve `~/.config/shift/settings.json` dosyasına yazılır.
+
+| Sekme | Seçenekler |
+| --- | --- |
+| **Görünüm** | Tema, vurgu rengi, renkli/sade dosya simgeleri, pencere köşesi, kart köşesi, yoğunluk, başlık çubuğu, kenar çubuğu, alt panel |
+| **Davranış** | Klasörü tek/çift tıkla açma, klasörler önce, tarih biçimi, yerel gizli dosyalar, yerel başlangıç klasörü, silmeden önce sorma, açılışta son sunucuya bağlanma |
+| **Aktarımlar** | Hız sınırı, yeni sunucularda çakışma politikası, bitince bildirim, tamamlananları kaldırma |
+| **FTP** | Bağlantı zaman aşımı, canlı tutma aralığı, pasif mod ve FTPS doğrulama varsayılanları |
+| **SFTP** | Varsayılan SSH anahtarı, ssh-agent, canlı tutma aralığı, yüklenen dosya izinleri (ör. `644`) |
+| **Hakkında** | Sürüm, özellikler, sistem bilgisi, hata raporu için kopyalanabilir bilgi, lisanslar |
+
+## Veriler ve güvenlik
+
+| Dosya | İçerik |
+| --- | --- |
+| `~/.config/shift/servers.json` | Kayıtlı sunucular (parolalar dahil) — dosya `0600`, klasör `0700` izinleriyle |
+| `~/.config/shift/settings.json` | Ayarlar, pencere ve panel boyutları |
+| `~/.config/shift/appearance` | Tema seçimi: `system`, `light` veya `dark` |
+
+> **Not:** Parolalar henüz sistem anahtarlığında değil, `servers.json` içinde düz metin olarak durur (yalnızca sizin okuyabileceğiniz izinlerle). SFTP için parola yerine SSH anahtarı veya `ssh-agent` önerilir.
+
+İndirilen dosyalar yerel panelde açık olan klasöre kaydedilir.
+
+## Kaynaktan derleme
+
+| Araç | Sürüm |
+| --- | --- |
+| Rust | güncel stable |
+| GTK | 4.12+ geliştirme paketi |
+| Diğer | `pkg-config`, `glib-compile-resources`, OpenSSL geliştirme paketi |
 
 ```bash
+# Fedora
 sudo dnf install rust cargo gtk4-devel openssl-devel pkgconf-pkg-config
-```
-
-Debian / Ubuntu (paket adları, denenmedi):
-
-```bash
+# Debian / Ubuntu
 sudo apt install rustc cargo libgtk-4-dev libssl-dev pkg-config libglib2.0-dev-bin
-```
-
-Arch (denenmedi):
-
-```bash
+# Arch
 sudo pacman -S rust gtk4 openssl pkgconf
-```
 
-libadwaita **gerekmez**.
-
-## Derleme ve çalıştırma
-
-```bash
 cargo build --release
 ./target/release/shift
 ```
 
-## Paketler (RPM, DEB, AppImage)
+Paket kurmadan kullanıcıya kurmak için:
 
 ```bash
-APPIMAGETOOL=/yol/appimagetool-x86_64.AppImage packaging/build-packages.sh
-# yalnızca bazıları: packaging/build-packages.sh rpm deb
-```
-
-Çıktılar `dist/` klasörüne yazılır:
-
-| Dosya | Kurulum |
-| --- | --- |
-| `shift-<sürüm>-1.<dist>.x86_64.rpm` | `sudo dnf install ./shift-*.rpm` |
-| `shift_<sürüm>_amd64.deb` | `sudo apt install ./shift_*_amd64.deb` |
-| `Shift-<sürüm>-x86_64.AppImage` | `chmod +x Shift-*.AppImage && ./Shift-*.AppImage` |
-
-Kurulan komut **`shift-client`**'tır (`shift` bir kabuk komutu olduğu için terminalden çalıştırılamaz). Uygulama menüsünde "Shift" olarak görünür.
-
-Paketler GTK 4 ve OpenSSL 3'ü **içermez**, sistemdekini kullanır. İkili, derlendiği sistemin glibc sürümünü ister; Fedora 44'te derlenen paket glibc 2.38+ ister: Fedora 39+, Ubuntu 24.04+, Debian 13+. Debian 12 (GTK 4.8) desteklenmez.
-
-## Elle kurulum (kullanıcı için)
-
-```bash
-cargo build --release
 install -Dm755 target/release/shift ~/.local/bin/shift-client
 for s in 16 24 32 48 64 128 256 512; do
   install -Dm644 "data/icons/hicolor/${s}x${s}/apps/com.ensignsoft.Shift.png" \
@@ -98,93 +209,76 @@ done
 install -Dm644 data/com.ensignsoft.Shift.desktop ~/.local/share/applications/com.ensignsoft.Shift.desktop
 ```
 
-`~/.local/bin` PATH'te olmalıdır. Kaldırmak için aynı dosyaları silmek yeterli.
+## Geliştirme
 
-## Veriler
-
-| Dosya | İçerik |
-| --- | --- |
-| `~/.config/shift/servers.json` | Kayıtlı sunucular (parolalar dahil, **düz metin**) |
-| `~/.config/shift/appearance` | Görünüm seçimi: `system`, `light` veya `dark` |
-| `~/.config/shift/settings.json` | Ayarlar sayfasındaki tercihler, pencere/panel boyutları |
-
-İndirilen dosyalar yerel panelde açık olan klasöre kaydedilir.
-
-## Proje yapısı
+### Proje yapısı
 
 ```
 src/
   main.rs            pencere, kenar çubuğu, alt panel, olay döngüsü, aktarım işleri
-  engine.rs          FTP/FTPS (suppaftp) ve SFTP (ssh2) bağlantıları
+  engine.rs          FTP/FTPS (suppaftp) ve SFTP (ssh2); zaman aşımı, hız sınırı
   local_fs.rs        yerel klasör listeleme, çöp kutusu, klasör tarama
   settings.rs        settings.json okuma/yazma
   models.rs          ServerProfile, Protocol, FileItem
   server_store.rs    servers.json okuma/yazma
   ui/
-    theme.rs         tasarım sistemi: açık/koyu palet, bileşen stilleri
-    accent.rs        masaüstü vurgu rengi (XDG portal, GIO D-Bus)
-    hosts.rs         Sunucular sayfası, hızlı bağlantı, düzenleme paneli
-    explorer.rs      yerel/uzak dosya paneli (FilePane), sürükle-bırak, sağ tık menüsü
-    settings_page.rs Ayarlar sayfası
+    explorer.rs      yerel/uzak dosya paneli (GtkColumnView), sürükle-bırak, seçim modu, menüler
+    file_icons.rs    dosya/klasör simgesi seçimi
+    hosts.rs         Sunucular sayfası, hızlı bağlantı, düzenleyici
+    settings_page.rs Ayarlar penceresi
+    theme.rs         tasarım sistemi: palet, bileşen stilleri, animasyonlar
+    accent.rs        masaüstü vurgu rengi (XDG portal)
     transfers.rs     Aktarımlar sekmesi
     log_page.rs      Günlük sekmesi
-    widgets.rs       ortak bileşenler (diyaloglar, bildirim, form)
-    icons.rs         simge adları
-packaging/
-  build-packages.sh  RPM, DEB ve AppImage üretir
-  linux/             AppStream metainfo
-data/
-  logo/              ana logo (1568 px)
-  icons/hicolor/     uygulama simgesi, 16–512 px
-  icons/shift/       arayüz simgeleri (Phosphor)
-  resources.gresource.xml
-  com.ensignsoft.Shift.desktop
+    widgets.rs       ortak bileşenler (diyaloglar, bildirim, segmentli seçici)
+    icons.rs         arayüz simge adları
+packaging/           RPM, DEB, AppImage betiği ve AppStream metainfo
+data/                uygulama simgesi, arayüz simgeleri, GResource
 ```
 
-## Tasarım
+### Test
 
-Yerleşim Termius'tan esinlenir (kenar çubuğu, sunucu kartları, sağdan açılan düzenleyici); dosya ekranı klasik yerel/uzak iki panel düzenini kullanır. Renk paleti ve köşe yuvarlaklıkları quick-send'in `QsPalette`'inden, kart ve durum göstergeleri Kota'dan gelir. Tüm renkler `src/ui/theme.rs` içinde tek yerde tanımlıdır.
+```bash
+cargo test
+```
 
-## Geliştirici araçları
+### Hata ayıklama ortam değişkenleri
 
-Arayüzü masaüstü olmadan kontrol etmek için ortam değişkenleri:
+Gerçek sunucu verilerine dokunmadan denemek için `XDG_CONFIG_HOME=/tmp/shift-test` kullanın.
 
 | Değişken | Etki |
 | --- | --- |
-| `SHIFT_CSD=1` / `0` | Başlık çubuğunu uygulama mı, masaüstü mü çizsin (varsayılan: masaüstüne göre) |
-| `SHIFT_SNAPSHOT=/yol.png` | Pencereyi (ve açık diyalogları) PNG olarak kaydedip çıkar |
+| `SHIFT_CSD=1` / `0` | Başlık çubuğunu uygulama mı, masaüstü mü çizsin |
+| `SHIFT_SNAPSHOT=/yol.png` | Pencereyi (ve açık diyalog/menüleri) PNG olarak kaydedip çıkar; ayrı süreç olarak açılır |
 | `SHIFT_SNAPSHOT_DELAY=ms` | Görüntü almadan önce bekleme (varsayılan 1500) |
-| `SHIFT_ACTION=site-manager` | Açılışta bir eylem çalıştır (`site-manager`, `show-files`, `show-settings`, `toggle-log`, `show-transfers`, `toggle-panel`, `about`) |
-| `SHIFT_AUTOCONNECT=0` | Açılışta N'inci kayıtlı sunucuya bağlan |
-| `SHIFT_DUMP_TREE=1` | Bileşen ağacını boyutlarıyla stderr'e yaz |
-| `SHIFT_DEBUG_UPLOAD=/yerel/yol` | Bağlanınca bu dosya/klasörü uzak dizine yükle (sürükle-bırakla aynı yol) |
-| `SHIFT_DEBUG_DOWNLOAD=ad` | Bağlanınca uzak dizindeki bu öğeyi yerel klasöre indir |
-| `SHIFT_DEBUG_MENU=local\|remote\|local-more\|remote-more` | Bağlanınca sağ tık veya "Diğer" menüsünü aç (snapshot `<yol>.menu0.png` olarak kaydeder) |
-| `SHIFT_SETTINGS_TAB=behaviour` | Ayarlar penceresini bu sekmede aç (`appearance`, `behaviour`, `transfers`, `ftp`, `sftp`, `about`) |
-| `SHIFT_DEBUG=1` | CSS ayrıştırma hatalarını ve sürükle-bırak olaylarını yaz |
-| `SHIFT_DEBUG_DELAY_MS=12000` | `SHIFT_DEBUG_UPLOAD`'u bağlandıktan bu kadar sonra başlat |
-
-`SHIFT_SNAPSHOT` verildiğinde uygulama ayrı bir süreç olarak açılır, çalışan Shift'e devretmez.
-
-Gerçek sunucu verilerine dokunmadan denemek için: `XDG_CONFIG_HOME=/tmp/shift-test ./target/release/shift`
-
-Test: `cargo test`
+| `SHIFT_ACTION=…` | Açılışta eylem: `site-manager`, `show-files`, `show-settings`, `toggle-log`, `show-transfers`, `toggle-panel`, `toggle-sidebar`, `about` |
+| `SHIFT_SETTINGS_TAB=…` | Ayarları bu sekmede aç: `appearance`, `behaviour`, `transfers`, `ftp`, `sftp`, `about` |
+| `SHIFT_AUTOCONNECT=N` | Açılışta N'inci kayıtlı sunucuya bağlan |
+| `SHIFT_DEBUG_UPLOAD=/yol` | Bağlanınca bu dosya/klasörü yükle (sürükle-bırakla aynı yol) |
+| `SHIFT_DEBUG_DOWNLOAD=ad` | Bağlanınca uzak dizindeki bu öğeyi indir |
+| `SHIFT_DEBUG_DELAY_MS=ms` | `SHIFT_DEBUG_UPLOAD`'u bağlandıktan bu kadar sonra başlat |
+| `SHIFT_DEBUG_MENU=local\|remote\|local-more\|remote-more` | Bağlanınca sağ tık veya "Diğer" menüsünü aç |
+| `SHIFT_DUMP_TREE=1` | Bileşen ağacını konum ve boyutlarıyla stderr'e yaz |
+| `SHIFT_DEBUG=1` | CSS hatalarını ve sürükle-bırak olaylarını yaz |
 
 ## Bilinen eksikler
 
-- Parolalar `servers.json` içinde (`0600` izinleriyle) düz metin olarak saklanıyor (sistem anahtarlığı henüz kullanılmıyor).
-- Aktarımlar tek oturum bağlantısı üzerinden sırayla yapılıyor; uzun bir aktarım sürerken uzak panelde gezinme aktarım bitince yanıt verir.
+- Parolalar sistem anahtarlığında değil, `servers.json` içinde (`0600`) düz metin.
+- Aktarımlar tek oturum bağlantısı üzerinden sırayla yapılır; uzun bir aktarım sürerken uzak panelde gezinme aktarım bitince yanıt verir.
 - Uzak panelden masaüstündeki dosya yöneticisine sürükleyip bırakma yok (yerel panele bırakın).
 - Shift yalnızca dosya aktarımı yapar; SSH terminali yoktur (SFTP, SSH bağlantısını yalnızca dosya aktarımı için kullanır).
 - Pencere köşe yarıçapı yalnızca başlık çubuğunu Shift çizdiğinde uygulanır.
 - Arayüz yalnızca Türkçe.
 
-## Lisans
+## Lisans ve teşekkürler
 
 Shift'in kendi lisansı henüz belirlenmedi.
 
-Üçüncü parti:
+Üçüncü parti bileşenler:
 
-- Arayüz simgeleri [Phosphor Icons](https://phosphoricons.com) — MIT Lisansı, bkz. `data/icons/shift/LICENSE-phosphor`.
-- Dosya ve klasör simgeleri (kod/yapılandırma dosyaları, bilinen klasörler) [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) — MIT Lisansı, bkz. `data/icons/material/LICENSE-material-icon-theme`. Belge, medya ve diğer dosyalarda masaüstünün kendi MIME simgeleri (ör. Adwaita) kullanılır.
-- Anahtar (switch) tasarımı [Uiverse.io — vinodjangid07/moody-rabbit-65](https://uiverse.io/vinodjangid07/moody-rabbit-65) — MIT Lisansı, Copyright (c) vinodjangid07 (Vinod Jangid); GTK'ya uyarlanmış hali `src/ui/theme.rs` içinde.
+- [Phosphor Icons](https://phosphoricons.com) — arayüz simgeleri, MIT Lisansı (`data/icons/shift/LICENSE-phosphor`).
+- [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) — dosya ve klasör simgeleri, MIT Lisansı (`data/icons/material/LICENSE-material-icon-theme`).
+- [Uiverse.io — vinodjangid07/moody-rabbit-65](https://uiverse.io/vinodjangid07/moody-rabbit-65) — anahtar (switch) tasarımı, MIT Lisansı, Copyright (c) vinodjangid07 (Vinod Jangid); GTK uyarlaması `src/ui/theme.rs` içinde.
+- [suppaftp](https://crates.io/crates/suppaftp), [ssh2](https://crates.io/crates/ssh2), [gtk4-rs](https://gtk-rs.org) — FTP/FTPS, SFTP ve arayüz kütüphaneleri.
+
+Tasarım: yerleşim Termius'tan esinlenir; renk paleti ve kart dili Ensignsoft'un quick-send ve Kota uygulamalarıyla ortaktır.
