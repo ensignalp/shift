@@ -123,6 +123,7 @@ impl Toaster {
             .valign(gtk4::Align::End)
             .margin_bottom(48)
             .transition_type(gtk4::RevealerTransitionType::SlideUp)
+            .transition_duration(260)
             .build();
         overlay.add_overlay(&revealer);
         let r = revealer.clone();
@@ -272,4 +273,34 @@ where
     if let Some(f) = first {
         f.grab_focus();
     }
+}
+
+/// Segmented control (pill group): a modern replacement for a drop-down
+/// when there are only a few choices. Calls `on_change` with the index.
+pub fn segmented<F: Fn(usize) + 'static>(labels: &[&str], selected: usize, on_change: F) -> gtk4::Box {
+    let bx = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Horizontal)
+        .css_classes(["segmented"])
+        .valign(gtk4::Align::Center)
+        .homogeneous(true)
+        .build();
+    let on_change = Rc::new(on_change);
+    let mut first: Option<gtk4::ToggleButton> = None;
+    for (i, label) in labels.iter().enumerate() {
+        let b = gtk4::ToggleButton::builder().label(*label).build();
+        if let Some(f) = &first {
+            b.set_group(Some(f));
+        } else {
+            first = Some(b.clone());
+        }
+        b.set_active(i == selected);
+        let cb = Rc::clone(&on_change);
+        b.connect_toggled(move |b| {
+            if b.is_active() {
+                cb(i);
+            }
+        });
+        bx.append(&b);
+    }
+    bx
 }

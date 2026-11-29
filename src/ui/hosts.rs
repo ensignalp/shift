@@ -210,6 +210,9 @@ pub struct HostsPage {
     pub container: gtk4::Box,
     pub reload: Rc<dyn Fn()>,
     pub new_host: Rc<dyn Fn()>,
+    /// Floating editor sheet (a Revealer) for the owner's overlay.
+    pub editor: gtk4::Widget,
+    pub close_editor: Rc<dyn Fn()>,
 }
 
 impl HostsPage {
@@ -298,11 +301,14 @@ impl HostsPage {
         empty.append(&btn_empty_new);
         list_stack.add_named(&empty, Some("empty"));
         main.append(&list_stack);
-        container.append(&main);
 
         // ---------------------------------------------------------- editor
+        // Floats above the host grid (Termius-style sheet) instead of
+        // pushing it aside.
         let editor = Rc::new(Self::build_editor());
-        container.append(&editor.revealer);
+        // The owner places `editor` in a window-level overlay so the sheet
+        // spans the full height, above the bottom panel too.
+        container.append(&main);
 
         // ---------------------------------------------------------- wiring
         let rows: Rc<RefCell<Vec<ServerProfile>>> = Rc::new(RefCell::new(Vec::new()));
@@ -472,7 +478,9 @@ impl HostsPage {
         btn_quick.connect_clicked(move |_| q());
 
         reload();
-        Self { container, reload, new_host }
+        let ed = Rc::clone(&editor);
+        let close_editor: Rc<dyn Fn()> = Rc::new(move || ed.close());
+        Self { container, reload, new_host, editor: editor.revealer.clone().upcast(), close_editor }
     }
 
     fn host_card(srv: &ServerProfile, editor: &Rc<Editor>) -> gtk4::Box {
@@ -613,8 +621,22 @@ impl HostsPage {
             field("Hedefte aynı dosya varsa", &overwrite).upcast_ref(),
             tls_box.upcast_ref(),
         ]));
-        let expander = gtk4::Expander::builder().label("GELİŞMİŞ").child(&adv).build();
-        body.append(&expander);
+        // Animated disclosure (GtkExpander snaps open without motion).
+        let adv_toggle = gtk4::ToggleButton::builder().css_classes(["disclosure"]).build();
+        let adv_head = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        let chevron = gtk4::Image::from_icon_name(crate::ui::icons::pick(crate::ui::icons::SEPARATOR));
+        chevron.add_css_class("chevron");
+        adv_head.append(&chevron);
+        adv_head.append(&gtk4::Label::builder().label("GELİŞMİŞ").css_classes(["section-title"]).build());
+        adv_toggle.set_child(Some(&adv_head));
+        let adv_rev = gtk4::Revealer::builder()
+            .child(&adv)
+            .transition_type(gtk4::RevealerTransitionType::SlideDown)
+            .transition_duration(260)
+            .build();
+        adv_toggle.connect_toggled(glib::clone!(#[weak] adv_rev, move |t| adv_rev.set_reveal_child(t.is_active())));
+        body.append(&adv_toggle);
+        body.append(&adv_rev);
 
         let scroll = gtk4::ScrolledWindow::builder()
             .hscrollbar_policy(gtk4::PolicyType::Never)
@@ -642,9 +664,17 @@ impl HostsPage {
         panel.append(&foot);
 
         panel.set_hexpand(false);
+        // Room for the drop shadow inside the revealer's clip.
+        panel.set_margin_top(12);
+        panel.set_margin_bottom(12);
+        panel.set_margin_end(12);
+        panel.set_margin_start(24);
         let revealer = gtk4::Revealer::builder()
             .hexpand(false)
+            .halign(gtk4::Align::End)
+            .valign(gtk4::Align::Fill)
             .transition_type(gtk4::RevealerTransitionType::SlideLeft)
+            .transition_duration(280)
             .reveal_child(false)
             .child(&panel)
             .build();

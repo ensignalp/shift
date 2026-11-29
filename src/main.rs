@@ -18,7 +18,6 @@ use ui::explorer::{join_path, parent_path, DropSource, FilePane, PaneCallbacks, 
 use ui::hosts::HostsPage;
 use ui::icons;
 use ui::log_page::LogPage;
-use ui::settings_page::SettingsPage;
 use ui::theme::{Style, Theme};
 use ui::transfers::{TransferState, TransfersPage};
 
@@ -217,7 +216,8 @@ fn build_ui(app: &gtk4::Application) {
     }
 
     let toaster = Toaster::new();
-    if use_client_side_decorations() {
+    let csd = use_client_side_decorations();
+    if csd {
         let header_bar = gtk4::HeaderBar::new();
         header_bar.set_title_widget(Some(&gtk4::Label::builder().label("Shift").css_classes(["heading"]).build()));
         window.set_titlebar(Some(&header_bar));
@@ -570,7 +570,7 @@ fn build_ui(app: &gtk4::Application) {
         .vexpand(true)
         .hexpand(true)
         .transition_type(gtk4::StackTransitionType::Crossfade)
-        .transition_duration(120)
+        .transition_duration(220)
         .build();
     let hosts = Rc::new(HostsPage::new(do_connect.clone()));
 
@@ -644,14 +644,13 @@ fn build_ui(app: &gtk4::Application) {
             }
         })
     };
-    let settings_page = Rc::new(SettingsPage::new(apply_proxy));
 
     page_stack.add_named(&hosts.container, Some("hosts"));
     page_stack.add_named(&files_page, Some("files"));
-    page_stack.add_named(&settings_page.container, Some("settings"));
 
     // ---------------------------------------------------- bottom panel
     let panel = gtk4::Box::builder().orientation(gtk4::Orientation::Vertical).css_classes(["bottom-panel"]).build();
+    panel.set_overflow(gtk4::Overflow::Hidden);
     let handle = gtk4::Box::builder().css_classes(["panel-handle"]).build();
     handle.set_cursor_from_name(Some("ns-resize"));
     panel.append(&handle);
@@ -691,11 +690,17 @@ fn build_ui(app: &gtk4::Application) {
     // The panel keeps its own height; the page above takes the rest.
     body.set_vexpand(false);
     panel.set_vexpand(false);
-    panel.append(&body);
+    let body_rev = gtk4::Revealer::builder()
+        .child(&body)
+        .transition_type(gtk4::RevealerTransitionType::SlideUp)
+        .transition_duration(240)
+        .reveal_child(st.panel_visible)
+        .build();
+    panel.append(&body_rev);
 
     // Panel state: open/closed + tab.
     let set_panel: Rc<dyn Fn(bool, Option<&str>)> = {
-        let (body, handle, body_stack, actions_stack, btn_panel) = (body.clone(), handle.clone(), body_stack.clone(), actions_stack.clone(), btn_panel.clone());
+        let (body, handle, body_stack, actions_stack, btn_panel) = (body_rev.clone(), handle.clone(), body_stack.clone(), actions_stack.clone(), btn_panel.clone());
         let (tab_log, tab_transfers) = (tab_log.clone(), tab_transfers.clone());
         Rc::new(move |open: bool, tab: Option<&str>| {
             if let Some(t) = tab {
@@ -711,7 +716,7 @@ fn build_ui(app: &gtk4::Application) {
                     b.remove_css_class("selected");
                 }
             }
-            body.set_visible(open);
+            body.set_reveal_child(open);
             handle.set_visible(open);
             actions_stack.set_visible(open);
             btn_panel.set_icon_name(icons::pick(if open { icons::COLLAPSE } else { icons::EXPAND }));
@@ -721,16 +726,16 @@ fn build_ui(app: &gtk4::Application) {
     };
     set_panel(st.panel_visible, Some(if st.panel_tab == "transfers" { "transfers" } else { "log" }));
     for (b, name) in [(&tab_log, "log"), (&tab_transfers, "transfers")] {
-        let (sp, body, bs) = (Rc::clone(&set_panel), body.clone(), body_stack.clone());
+        let (sp, body, bs) = (Rc::clone(&set_panel), body_rev.clone(), body_stack.clone());
         b.connect_clicked(move |_| {
             let same = bs.visible_child_name().as_deref() == Some(name);
             // Clicking the open tab closes the panel, like an IDE.
-            sp(!(body.is_visible() && same), Some(name));
+            sp(!(body.reveals_child() && same), Some(name));
         });
     }
     {
-        let (sp, body) = (Rc::clone(&set_panel), body.clone());
-        btn_panel.connect_clicked(move |_| sp(!body.is_visible(), None));
+        let (sp, body) = (Rc::clone(&set_panel), body_rev.clone());
+        btn_panel.connect_clicked(move |_| sp(!body.reveals_child(), None));
     }
     // Resize by dragging the top edge.
     {
@@ -784,9 +789,15 @@ fn build_ui(app: &gtk4::Application) {
     };
     let nav_hosts = nav(icons::SERVER, "Sunucular", "hosts");
     let nav_files = nav(icons::FOLDER, "Dosyalar", "files");
-    let nav_settings = nav(icons::SLIDERS, "Ayarlar", "settings");
-    for b in [&nav_files, &nav_settings] {
-        b.set_group(Some(&nav_hosts));
+    nav_files.set_group(Some(&nav_hosts));
+    // Settings open as a modal dialog, not a page.
+    let nav_settings = gtk4::Button::builder().css_classes(["nav-item"]).action_name("app.show-settings").build();
+    {
+        let row = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+        row.append(&gtk4::Image::from_icon_name(icons::pick(icons::SLIDERS)));
+        row.append(&gtk4::Label::builder().label("Ayarlar").xalign(0.0).hexpand(true).build());
+        row.append(&gtk4::Label::builder().label("Ctrl+,").css_classes(["caption", "dim", "kbd"]).build());
+        nav_settings.set_child(Some(&row));
     }
     nav_hosts.set_active(true);
     sidebar.append(&nav_hosts);
@@ -816,12 +827,30 @@ fn build_ui(app: &gtk4::Application) {
     }
 
     // ----------------------------------------------------------- layout
+    // Floating cards: sidebar and bottom panel sit inset on the window background.
+    sidebar.set_margin_start(10);
+    sidebar.set_margin_top(if csd { 2 } else { 10 });
+    sidebar.set_margin_bottom(10);
+    panel.set_margin_start(6);
+    panel.set_margin_end(10);
+    panel.set_margin_bottom(10);
     let main_col = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     main_col.append(&page_stack);
     main_col.append(&panel);
+    let main_layer = gtk4::Overlay::builder().child(&main_col).hexpand(true).build();
+    main_layer.add_overlay(&hosts.editor);
+    {
+        // Leaving the Servers page closes its editor sheet.
+        let close = Rc::clone(&hosts.close_editor);
+        page_stack.connect_visible_child_name_notify(move |st| {
+            if st.visible_child_name().as_deref() != Some("hosts") {
+                close();
+            }
+        });
+    }
     let root = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     root.append(&sidebar);
-    root.append(&main_col);
+    root.append(&main_layer);
     toaster.overlay.set_child(Some(&root));
     toaster.overlay.add_css_class("window-content");
     toaster.overlay.set_overflow(gtk4::Overflow::Hidden);
@@ -974,9 +1003,9 @@ fn build_ui(app: &gtk4::Application) {
 
     let act = gio::SimpleAction::new_stateful("toggle-panel", None, &st.panel_visible.to_variant());
     {
-        let (sp, body) = (Rc::clone(&set_panel), body.clone());
+        let (sp, body) = (Rc::clone(&set_panel), body_rev.clone());
         act.connect_activate(move |a, _| {
-            let open = !body.is_visible();
+            let open = !body.reveals_child();
             sp(open, None);
             a.set_state(&open.to_variant());
         });
@@ -994,7 +1023,14 @@ fn build_ui(app: &gtk4::Application) {
     act.connect_activate(move |_, _| sp(true, Some("transfers")));
     app.add_action(&act);
 
-    for (name, nav_btn, accel) in [("show-hosts", &nav_hosts, "<Alt>1"), ("show-files", &nav_files, "<Alt>2"), ("show-settings", &nav_settings, "<Control>comma")] {
+    let act = gio::SimpleAction::new("show-settings", None);
+    {
+        let (win, apply) = (window.clone(), Rc::clone(&apply_proxy));
+        act.connect_activate(move |_, _| ui::settings_page::present(&win, csd, Rc::clone(&apply)));
+    }
+    app.add_action(&act);
+    app.set_accels_for_action("app.show-settings", &["<Control>comma"]);
+    for (name, nav_btn, accel) in [("show-hosts", &nav_hosts, "<Alt>1"), ("show-files", &nav_files, "<Alt>2")] {
         let act = gio::SimpleAction::new(name, None);
         let b = nav_btn.clone();
         act.connect_activate(move |_, _| b.set_active(true));
@@ -1004,12 +1040,10 @@ fn build_ui(app: &gtk4::Application) {
 
     let initial_mode = ui::theme::current_mode();
     let act = gio::SimpleAction::new_stateful("color-scheme", Some(glib::VariantTy::STRING), &initial_mode.to_variant());
-    let sp_page = Rc::clone(&settings_page);
     act.connect_activate(move |act, param| {
         let mode = param.and_then(|p| p.str()).unwrap_or("system").to_string();
         with_theme(|t| t.set_mode(&mode));
         act.set_state(&mode.to_variant());
-        sp_page.sync_mode(&mode);
     });
     app.add_action(&act);
 

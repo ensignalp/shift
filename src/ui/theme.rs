@@ -141,10 +141,10 @@ window.shift, window.shift.background, .shift-dialog, .shift-dialog.background {
     color: @shift_text;
 }
 window.shift headerbar, .shift-dialog headerbar {
-    background-color: @shift_sidebar;
+    background-color: @shift_bg;
     background-image: none;
     box-shadow: none;
-    border-bottom: 1px solid @shift_border;
+    border-bottom: none;
     min-height: 42px;
     color: @shift_text;
 }
@@ -159,8 +159,10 @@ window.shift headerbar, .shift-dialog headerbar {
 /* ---- sidebar (Termius / quick-send nav) ---- */
 .sidebar {
     background-color: @shift_sidebar;
-    border-right: 1px solid @shift_border;
+    border: 1px solid @shift_border;
+    border-radius: 16px;
     padding: 14px 10px;
+    box-shadow: 0 6px 22px alpha(black, 0.10);
 }
 .brand { font-size: 1.15em; font-weight: 700; }
 button.nav-item {
@@ -171,7 +173,7 @@ button.nav-item {
     padding: 8px 10px;
     color: @shift_sub;
     font-weight: 500;
-    transition: background-color 120ms ease, color 120ms ease;
+    transition: background-color 180ms cubic-bezier(0.2, 0.8, 0.2, 1), color 180ms ease, box-shadow 180ms ease;
 }
 button.nav-item:hover { background-color: @shift_faint; color: @shift_text; }
 button.nav-item:checked { background-color: alpha(@shift_accent, 0.16); color: @shift_text; font-weight: 600; }
@@ -197,12 +199,13 @@ menubutton.nav-item > button:hover, menubutton.nav-item > button:checked { backg
 .stat-value { font-size: 1.35em; font-weight: 700; }
 
 flowbox.host-grid > flowboxchild { padding: 0; background: none; border-radius: 16px; outline: none; }
-flowbox.host-grid > flowboxchild:focus-visible > .host-card { border-color: @shift_accent; }
+flowbox.host-grid > flowboxchild:focus-visible > .host-card { box-shadow: 0 0 0 3px alpha(@shift_accent, 0.30); }
 .host-card {
     padding: 14px;
-    transition: background-color 120ms ease, border-color 120ms ease;
+    transition: background-color 200ms ease, box-shadow 240ms cubic-bezier(0.2, 0.8, 0.2, 1), transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    animation: shift-rise 360ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.host-card:hover { background-color: @shift_card_hover; border-color: alpha(@shift_accent, 0.55); }
+.host-card:hover { background-color: @shift_card_hover; transform: translateY(-2px); box-shadow: 0 10px 26px alpha(black, 0.16); }
 .host-tile {
     background-color: alpha(@shift_accent, 0.15);
     color: @shift_accent;
@@ -238,12 +241,13 @@ window.shift dropdown > button, .shift-dialog entry, .shift-dialog passwordentry
     min-height: 34px;
     color: @shift_text;
     outline: 0 solid transparent;
+    transition: border-color 160ms ease, box-shadow 200ms ease, background-color 160ms ease;
 }
 window.shift entry:focus-within, window.shift passwordentry:focus-within, window.shift searchentry:focus-within,
 .shift-dialog entry:focus-within, .shift-dialog passwordentry:focus-within {
-    border-color: @shift_accent;
-    outline: 3px solid alpha(@shift_accent, 0.22);
-    outline-offset: -1px;
+    border-color: alpha(@shift_accent, 0.65);
+    outline: none;
+    box-shadow: 0 0 0 4px alpha(@shift_accent, 0.14);
 }
 entry.error, passwordentry.error { border-color: @shift_danger; }
 .omnibox { min-height: 42px; border-radius: 12px; font-size: 1.02em; }
@@ -288,7 +292,9 @@ switch:checked { background-color: @shift_accent; }
 /* ---- side editor panel (Termius "Edit host") ---- */
 .editor-panel {
     background-color: @shift_sidebar;
-    border-left: 1px solid @shift_border;
+    border: 1px solid @shift_border;
+    border-radius: 18px;
+    box-shadow: 0 18px 48px alpha(black, 0.28), 0 2px 8px alpha(black, 0.10);
 }
 .form-card { padding: 4px 14px; }
 .form-row { padding: 8px 0; border-bottom: 1px solid alpha(@shift_border, 0.7); }
@@ -391,9 +397,14 @@ button.menu-item { padding: 6px 10px; font-weight: 400; }
 button.menu-item.destructive { color: @shift_danger; }
 
 /* ---- bottom panel (log / transfers) ---- */
-.bottom-panel { background-color: @shift_sidebar; border-top: 1px solid @shift_border; }
-.panel-handle { min-height: 5px; background: none; }
-.panel-handle:hover { background-color: alpha(@shift_accent, 0.35); }
+.bottom-panel {
+    background-color: @shift_sidebar;
+    border: 1px solid @shift_border;
+    border-radius: 16px;
+    box-shadow: 0 6px 22px alpha(black, 0.10);
+}
+.panel-handle { min-height: 6px; background: none; transition: background-color 200ms ease; }
+.panel-handle:hover { background-color: alpha(@shift_accent, 0.30); }
 .panel-bar { padding: 3px 8px; min-height: 32px; }
 button.panel-tab {
     background: none;
@@ -434,12 +445,141 @@ button.swatch {
     min-height: 24px;
     padding: 0;
     border-radius: 999px;
-    border: 2px solid transparent;
+    border: none;
     box-shadow: inset 0 0 0 1px alpha(black, 0.12);
+    transition: box-shadow 200ms ease, transform 160ms ease;
 }
+button.swatch:hover { transform: scale(1.08); }
 button.swatch.swatch-system { background-color: @shift_chip; color: @shift_sub; }
 button.swatch.swatch-system image { -gtk-icon-size: 14px; }
-button.swatch:checked { border-color: @shift_text; }
+button.swatch:checked { box-shadow: 0 0 0 2px @shift_card, 0 0 0 4px alpha(@shift_text, 0.85); }
+
+/* ---- motion ---- */
+@keyframes shift-pop {
+    from { opacity: 0; transform: scale(0.96) translateY(-4px); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes shift-rise {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+}
+@keyframes shift-fade { from { opacity: 0; } to { opacity: 1; } }
+window.shift popover > contents, .shift-dialog popover > contents {
+    animation: shift-pop 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    box-shadow: 0 14px 36px alpha(black, 0.28), 0 2px 6px alpha(black, 0.10);
+    padding: 6px;
+}
+.settings-dialog .dialog-body { animation: shift-rise 260ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.pref-group, .pane, .files-header { animation: shift-rise 320ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.app-notification { animation: shift-pop 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.transfer-list > row { animation: shift-rise 260ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+window.shift button, .shift-dialog button {
+    transition: background-color 160ms ease, color 160ms ease, box-shadow 200ms ease, transform 120ms ease;
+}
+window.shift button:active, .shift-dialog button:active { transform: scale(0.97); }
+button.nav-item:active, button.swatch:active { transform: scale(0.98); }
+
+/* ---- focus: soft ring, never a hard frame ---- */
+window.shift *:focus-visible, .shift-dialog *:focus-visible { outline: none; }
+window.shift button:focus-visible, .shift-dialog button:focus-visible,
+window.shift switch:focus-visible, .shift-dialog switch:focus-visible {
+    box-shadow: 0 0 0 3px alpha(@shift_accent, 0.35);
+}
+treeview.data-table:focus-visible { box-shadow: none; }
+treeview.data-table:selected:focus, treeview.data-table:selected { background-color: alpha(@shift_accent, 0.20); }
+
+/* ---- drop-downs ---- */
+window.shift dropdown > button, .shift-dialog dropdown > button {
+    padding: 0 10px 0 12px;
+    font-weight: 500;
+}
+window.shift dropdown > button:hover, .shift-dialog dropdown > button:hover {
+    background-color: @shift_card_hover;
+    border-color: alpha(@shift_text, 0.18);
+}
+dropdown > button arrow { color: @shift_sub; -gtk-icon-size: 12px; }
+dropdown popover > contents { min-width: 160px; }
+dropdown popover listview { background: none; }
+dropdown popover listview > row {
+    border-radius: 8px;
+    padding: 7px 10px;
+    margin: 1px 0;
+    transition: background-color 140ms ease;
+}
+dropdown popover listview > row:hover { background-color: @shift_faint; }
+dropdown popover listview > row:selected { background-color: alpha(@shift_accent, 0.14); color: @shift_text; }
+dropdown popover listview > row image { color: @shift_accent; }
+
+/* ---- segmented control ---- */
+.segmented {
+    background-color: @shift_chip;
+    border-radius: 10px;
+    padding: 3px;
+}
+.segmented > button {
+    background: none;
+    background-image: none;
+    border: none;
+    box-shadow: none;
+    border-radius: 8px;
+    padding: 4px 12px;
+    min-height: 26px;
+    color: @shift_sub;
+    font-weight: 600;
+    font-size: 0.92em;
+}
+.segmented > button:hover { color: @shift_text; background-color: alpha(@shift_text, 0.05); }
+.segmented > button:checked {
+    background-color: @shift_card;
+    color: @shift_text;
+    box-shadow: 0 1px 3px alpha(black, 0.18), 0 0 0 1px alpha(@shift_border, 0.8);
+}
+.segmented.tabs > button { padding: 4px 16px; }
+
+/* ---- switches & checks ---- */
+window.shift switch, .shift-dialog switch {
+    min-width: 42px;
+    min-height: 24px;
+    padding: 2px;
+    border-radius: 999px;
+    border: none;
+    background-color: alpha(@shift_text, 0.16);
+    background-image: none;
+    box-shadow: none;
+    transition: background-color 220ms ease;
+}
+window.shift switch:checked, .shift-dialog switch:checked { background-color: @shift_accent; }
+window.shift switch > slider, .shift-dialog switch > slider {
+    min-width: 20px;
+    min-height: 20px;
+    margin: 0;
+    border-radius: 999px;
+    border: none;
+    background-color: white;
+    background-image: none;
+    box-shadow: 0 1px 3px alpha(black, 0.30);
+}
+window.shift switch image, .shift-dialog switch image { color: transparent; }
+window.shift check, .shift-dialog check {
+    border-radius: 6px;
+    border: 1.5px solid alpha(@shift_text, 0.30);
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+    transition: background-color 160ms ease, border-color 160ms ease;
+}
+window.shift check:checked, .shift-dialog check:checked { border-color: @shift_accent; background-color: @shift_accent; color: white; }
+
+/* ---- disclosure ---- */
+button.disclosure { background: none; border: none; box-shadow: none; padding: 6px 2px; }
+button.disclosure:hover { background: none; }
+button.disclosure:hover .section-title { color: @shift_text; }
+button.disclosure image.chevron { -gtk-icon-size: 12px; color: @shift_sub; transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+button.disclosure:checked image.chevron { transform: rotate(90deg); }
+
+/* ---- settings dialog ---- */
+.settings-dialog headerbar { min-height: 46px; }
+.kbd { font-size: 0.78em; opacity: 0.7; }
 "#;
 
 /// Reads the desktop's dark preference and re-renders the stylesheet.
@@ -502,6 +642,11 @@ impl Theme {
             system_theme: RefCell::new(system_theme),
             system_prefer_dark: settings.is_gtk_application_prefer_dark_theme(),
         });
+        if std::env::var_os("SHIFT_DEBUG").is_some() {
+            theme.provider.connect_parsing_error(|_, section, err| {
+                eprintln!("CSS {}: {}", section.to_str(), err);
+            });
+        }
         // Above the GTK theme and settings, below ~/.config/gtk-4.0/gtk.css.
         gtk4::style_context_add_provider_for_display(display, &theme.provider, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION);
 

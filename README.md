@@ -15,7 +15,7 @@
 
 | Dosyalar: yerel ve uzak panel, altta günlük | Ayarlar |
 | --- | --- |
-| <img src="docs/screenshots/dosyalar.png" width="420" alt="Dosyalar sayfası: solda yerel, sağda uzak panel, altta günlük paneli"> | <img src="docs/screenshots/ayarlar.png" width="420" alt="Ayarlar sayfası: tema, vurgu rengi, pencere köşeleri"> |
+| <img src="docs/screenshots/dosyalar.png" width="420" alt="Dosyalar sayfası: solda yerel, sağda uzak panel, altta günlük paneli"> | <img src="docs/screenshots/ayarlar.png" width="420" alt="Ayarlar penceresi: sekmeler, tema, vurgu rengi, pencere köşeleri"> |
 
 <p align="center"><img src="docs/screenshots/duzenle-acik.png" width="420" alt="Açık temada sağdan açılan sunucu düzenleme paneli"></p>
 
@@ -23,10 +23,11 @@
 
 - **Sunucular** — kayıtlı sunucular kart ızgarasında; karta tıklayınca bağlanır. Protokole göre renkli simge (SFTP mavi, FTP turuncu, FTPS yeşil).
 - **Hızlı bağlantı** — üstteki çubuğa `sftp://root@192.168.1.10:22/var/www` gibi bir adres yazıp Enter. Protokol, kullanıcı, port ve başlangıç dizini adresten okunur; parola sorulur, istenirse sunucu kaydedilir.
-- **Sunucu düzenleyici** — sağdan açılan panel: etiket, adres, protokol, port, kullanıcı, parola, SSH anahtarı (veya `ssh-agent`) ve "Gelişmiş" bölümünde varsayılan dizinler, gizli dosya tercihi, FTP pasif/aktif modu, çakışma politikası (üzerine yaz/atla/yeniden adlandır) ve FTPS TLS sertifika seçeneği.
+- **Sunucu düzenleyici** — sağdan kayarak açılan yüzen panel: etiket, adres, protokol, port, kullanıcı, parola, SSH anahtarı (veya `ssh-agent`) ve "Gelişmiş" bölümünde varsayılan dizinler, gizli dosya tercihi, FTP pasif/aktif modu, çakışma politikası (üzerine yaz/atla/yeniden adlandır) ve FTPS TLS sertifika seçeneği.
 - **Dosyalar (iki panel)** — solda **Yerel** (bilgisayarınız), sağda **Uzak** (sunucu). Dosya ve klasörleri paneller arasında **sürükleyip bırakarak** yükleyin/indirin; bir klasör satırının üstüne bırakılırsa o klasöre aktarılır. Dosya yöneticisinden sürüklenen dosyalar da uzak panele bırakılabilir. Her panelde geri/ileri/üst, tıklanabilir yol çubuğu, arama (`Ctrl+F`), yenileme (`F5`), çoklu seçim, gizli dosyalar, yeni klasör, yeniden adlandırma (`F2`), silme (`Delete`) ve sağ tık menüsü var. Klasörler içerikleriyle birlikte aktarılır. Yerelde silinenler çöp kutusuna gider.
 - **Alt panel** — **Günlük** (renkli komut/yanıt kaydı) ve **Aktarımlar** (canlı ilerleme, hız, iptal) sekmeleri. Kenarından sürüklenerek yüksekliği ayarlanır, `Ctrl+J` veya etkin sekmeye tıklayınca kapanır; kapalıyken son günlük satırı durum çubuğu gibi görünür.
-- **Ayarlar** (`Ctrl+,`) — tema, vurgu rengi (masaüstü veya 7 hazır renk), pencere köşe yarıçapı (köşeli/12/15 GNOME/18/20 px), yoğunluk (rahat/sıkı), başlık çubuğu stili, yerel başlangıç klasörü, yerel gizli dosyalar, silmeden önce sorma, aktarım bildirimi ve bitenleri otomatik temizleme. Pencere boyutu, panel yüksekliği ve iki panelin oranı hatırlanır.
+- **Ayarlar** (`Ctrl+,`, modal pencere; Görünüm / Dosyalar / Aktarımlar / Hakkında sekmeleri) — tema, vurgu rengi (masaüstü veya 7 hazır renk), pencere köşe yarıçapı (köşeli/12/15 GNOME/18/20 px), yoğunluk (rahat/sıkı), başlık çubuğu stili, yerel başlangıç klasörü, yerel gizli dosyalar, silmeden önce sorma, aktarım bildirimi ve bitenleri otomatik temizleme. Pencere boyutu, panel yüksekliği ve iki panelin oranı hatırlanır.
+- **Tasarım** — yüzen kenar çubuğu ve alt panel, segmentli seçiciler, modern anahtarlar, yumuşak odak halkaları; sayfa geçişleri, panel/menü/bildirim açılışları ve kart hover'larında animasyon.
 - **Görünüm** — açık/koyu mod masaüstünü izler, vurgu rengi masaüstünden gelir (GNOME 47+, KDE Plasma 6) veya Ayarlar'dan seçilir, yazı tipi sistemin yazı tipidir.
 - **Masaüstüne uyum** — GNOME ailesinde başlık çubuğu uygulamanın içindedir; KDE, XFCE, MATE, Cinnamon gibi ortamlarda pencere başlığını ve düğmelerini masaüstü çizer (kendi düzeni ve temasıyla).
 
