@@ -21,9 +21,9 @@
 
 - **Sunucular** — kayıtlı sunucular kart ızgarasında; karta tıklayınca bağlanır. Protokole göre renkli simge (SFTP mavi, FTP turuncu, FTPS yeşil).
 - **Hızlı bağlantı** — üstteki çubuğa `sftp://root@192.168.1.10:22/var/www` gibi bir adres yazıp Enter. Protokol, kullanıcı, port ve başlangıç dizini adresten okunur; parola sorulur, istenirse sunucu kaydedilir.
-- **Sunucu düzenleyici** — sağdan açılan panel: etiket, adres, protokol, port, kullanıcı, parola, SSH anahtarı ve "Gelişmiş" bölümünde dizin, aktarım ve ağ seçenekleri.
-- **Dosyalar** — geri/ileri/üst dizin, yol çubuğu, arama, gizli dosyaları göster/gizle, dosya yükleme, yeni klasör, sağ tık menüsü (aç, indir, yeniden adlandır, sil, yenile).
-- **Aktarımlar** — oturumdaki yükleme ve indirmeler; durum: *Sürüyor / Tamamlandı / Hata*.
+- **Sunucu düzenleyici** — sağdan açılan panel: etiket, adres, protokol, port, kullanıcı, parola, SSH anahtarı (veya `ssh-agent`) ve "Gelişmiş" bölümünde varsayılan dizinler, gizli dosya tercihi, FTP pasif/aktif modu, çakışma politikası (üzerine yaz/atla/yeniden adlandır) ve FTPS TLS sertifika seçeneği.
+- **Dosyalar** — geri/ileri/üst dizin, tıklanabilir yol çubuğu, arama (`Ctrl+F`), yenileme (`F5`/`Ctrl+R`), gizli dosyaları göster/gizle, dosya yükleme, yeni klasör, sağ tık menüsü (aç, indir, yeniden adlandır, sil, yenile).
+- **Aktarımlar** — oturumdaki yükleme ve indirmeler; canlı ilerleme çubuğu, aktarılan/toplam boyut, hız ve iptal düğmesi.
 - **Günlük** — sunucuyla konuşulan komut ve yanıtlar, saat damgalı; kopyala ve temizle.
 - **Görünüm** — açık/koyu mod masaüstünü izler (Ayarlar → Görünüm ile sabitlenebilir), vurgu rengi masaüstünden gelir (GNOME 47+, KDE Plasma 6), yazı tipi sistemin yazı tipidir.
 - **Masaüstüne uyum** — GNOME ailesinde başlık çubuğu uygulamanın içindedir; KDE, XFCE, MATE, Cinnamon gibi ortamlarda pencere başlığını ve düğmelerini masaüstü çizer (kendi düzeni ve temasıyla).
@@ -156,11 +156,8 @@ Test: `cargo test parses_quick_connect_targets`
 
 ## Bilinen eksikler
 
-- Sunucu düzenleyicinin "Gelişmiş" bölümündeki aktarım modu, hız sınırları, karakter kodlaması ve proxy seçenekleri henüz kaydedilmiyor ve bağlantıda kullanılmıyor.
-- SSH anahtarı seçilebiliyor ama SFTP bağlantısı yalnızca parola ile yapılıyor.
-- Yol çubuğundaki klasör adlarına tıklanamıyor.
-- Parolalar `servers.json` içinde düz metin olarak saklanıyor (sistem anahtarlığı kullanılmıyor).
-- Aktarımlar sırayla yapılıyor; ilerleme yüzdesi ve iptal yok.
+- Parolalar `servers.json` içinde (`0600` izinleriyle) düz metin olarak saklanıyor (sistem anahtarlığı henüz kullanılmıyor).
+- Aktarımlar tek oturum bağlantısı üzerinden sırayla yapılıyor.
 - Arayüz yalnızca Türkçe.
 
 ## Lisans
