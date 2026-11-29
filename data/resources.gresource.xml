@@ -37,6 +37,8 @@
     <file alias="icons/scalable/actions/shift-transfers-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-transfers-symbolic.svg</file>
     <file alias="icons/scalable/actions/shift-up-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-up-symbolic.svg</file>
     <file alias="icons/scalable/actions/shift-upload-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-upload-symbolic.svg</file>
+    <file alias="icons/scalable/actions/shift-sidebar-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-sidebar-symbolic.svg</file>
+    <file alias="icons/scalable/actions/shift-select-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-select-symbolic.svg</file>
     <file alias="icons/scalable/actions/shift-warning-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-warning-symbolic.svg</file>
     <file alias="icons/scalable/actions/shift-check-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-check-symbolic.svg</file>
     <file alias="icons/scalable/actions/shift-computer-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-computer-symbolic.svg</file>

@@ -47,6 +47,8 @@ pub const SLIDERS: &[&str] = &["shift-sliders-symbolic", "preferences-system-sym
 pub const OPEN_EXTERNAL: &[&str] = &["shift-open-external-symbolic", "document-open-symbolic"];
 pub const WARNING: &[&str] = &["shift-warning-symbolic", "dialog-warning-symbolic"];
 pub const CHECK: &[&str] = &["shift-check-symbolic", "object-select-symbolic"];
+pub const SIDEBAR: &[&str] = &["shift-sidebar-symbolic", "sidebar-show-symbolic"];
+pub const SELECT: &[&str] = &["shift-select-symbolic", "selection-mode-symbolic"];
 
 /// First candidate present in the icon theme (bundled icons included).
 pub fn pick(candidates: &[&'static str]) -> &'static str {

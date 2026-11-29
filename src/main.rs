@@ -258,9 +258,19 @@ fn build_ui(app: &gtk4::Application) {
 
     let toaster = Toaster::new();
     let csd = use_client_side_decorations();
+    // Sidebar show/hide toggle (Ctrl+B): in the header bar, or floating over
+    // the content when the desktop draws the title bar.
+    let sidebar_btn = gtk4::ToggleButton::builder()
+        .icon_name(icons::pick(icons::SIDEBAR))
+        .tooltip_text("Kenar çubuğu (Ctrl+B)")
+        .css_classes(["flat", "sidebar-toggle"])
+        .active(st.sidebar_visible)
+        .action_name("app.toggle-sidebar")
+        .build();
     if csd {
         let header_bar = gtk4::HeaderBar::new();
         header_bar.set_title_widget(Some(&gtk4::Label::builder().label("Shift").css_classes(["heading"]).build()));
+        header_bar.pack_start(&sidebar_btn);
         window.set_titlebar(Some(&header_bar));
     }
 
@@ -904,8 +914,22 @@ fn build_ui(app: &gtk4::Application) {
             }
         });
     }
+    let sidebar_rev = gtk4::Revealer::builder()
+        .child(&sidebar)
+        .transition_type(gtk4::RevealerTransitionType::SlideRight)
+        .transition_duration(240)
+        .reveal_child(st.sidebar_visible)
+        .build();
+    if !csd {
+        sidebar_btn.set_halign(gtk4::Align::Start);
+        sidebar_btn.set_valign(gtk4::Align::End);
+        sidebar_btn.set_margin_start(10);
+        sidebar_btn.set_margin_bottom(10);
+        sidebar_btn.add_css_class("osd-toggle");
+        main_layer.add_overlay(&sidebar_btn);
+    }
     let root = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    root.append(&sidebar);
+    root.append(&sidebar_rev);
     root.append(&main_layer);
     toaster.overlay.set_child(Some(&root));
     toaster.overlay.add_css_class("window-content");
@@ -1096,6 +1120,19 @@ fn build_ui(app: &gtk4::Application) {
     }
     app.add_action(&act);
     app.set_accels_for_action("app.toggle-panel", &["<Control>j"]);
+
+    let act = gio::SimpleAction::new_stateful("toggle-sidebar", None, &st.sidebar_visible.to_variant());
+    {
+        let rev = sidebar_rev.clone();
+        act.connect_activate(move |a, _| {
+            let open = !rev.reveals_child();
+            rev.set_reveal_child(open);
+            a.set_state(&open.to_variant());
+            settings::update(|s| s.sidebar_visible = open);
+        });
+    }
+    app.add_action(&act);
+    app.set_accels_for_action("app.toggle-sidebar", &["<Control>b"]);
 
     let act = gio::SimpleAction::new("toggle-log", None);
     let sp = Rc::clone(&set_panel);
@@ -1432,7 +1469,7 @@ fn debug_snapshot(window: &gtk4::ApplicationWindow, path: String) {
         if std::env::var("SHIFT_DUMP_TREE").is_ok() {
             fn dump(w: &gtk4::Widget, depth: usize, root: &gtk4::Widget) {
                 if let Some(b) = w.compute_bounds(root) {
-                    eprintln!("{}{} vis={} y={:.0} h={:.0} w={:.0}", "  ".repeat(depth), w.type_().name(), w.is_visible(), b.y(), b.height(), b.width());
+                    eprintln!("{}{} vis={} x={:.0} y={:.0} h={:.0} w={:.0}", "  ".repeat(depth), w.type_().name(), w.is_visible(), b.x(), b.y(), b.height(), b.width());
                 }
                 let mut c = w.first_child();
                 while let Some(ch) = c { dump(&ch, depth + 1, root); c = ch.next_sibling(); }

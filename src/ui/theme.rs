@@ -638,6 +638,29 @@ button.danger-solid {
 }
 button.danger-solid:hover { background-color: shade(@shift_danger, 1.08); }
 
+/* ---- selection mode / drop hint ---- */
+.selection-bar {
+    padding: 6px 8px 6px 14px;
+    background-color: alpha(@shift_accent, 0.10);
+    border-bottom: 1px solid @shift_border;
+}
+.drop-hint {
+    background-color: @shift_accent;
+    color: white;
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-weight: 600;
+    box-shadow: 0 6px 18px alpha(black, 0.25);
+}
+columnview.file-table > listview > row.drop-into {
+    background-color: alpha(@shift_accent, 0.22);
+    box-shadow: inset 0 0 0 1px alpha(@shift_accent, 0.6);
+}
+columnview.file-table.select-mode > listview > row:hover { background-color: alpha(@shift_accent, 0.08); }
+
+/* ---- sidebar toggle ---- */
+button.sidebar-toggle:checked { background-color: alpha(@shift_accent, 0.14); color: @shift_accent; }
+
 /* ---- settings dialog ---- */
 .settings-dialog headerbar { min-height: 46px; }
 .kbd { font-size: 0.78em; opacity: 0.7; }

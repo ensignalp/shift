@@ -76,6 +76,16 @@ pub struct FilePane {
     show_hidden: Cell<bool>,
     transfer_enabled: Cell<bool>,
     me: RefCell<Weak<FilePane>>,
+    select_mode: Rc<Cell<bool>>,
+    check_revealers: Rc<RefCell<Vec<glib::WeakRef<gtk4::Revealer>>>>,
+    btn_select: gtk4::ToggleButton,
+    selbar_rev: gtk4::Revealer,
+    sel_count: gtk4::Label,
+    /// Selection before a press in selection mode (restored + toggled on click).
+    sel_before: RefCell<Option<gtk4::Bitset>>,
+    drop_rev: gtk4::Revealer,
+    drop_label: gtk4::Label,
+    drop_row: RefCell<Option<gtk4::Widget>>,
     /// When a folder was last opened by a single click.
     last_open: Cell<Option<std::time::Instant>>,
     cb: PaneCallbacks,
@@ -188,6 +198,13 @@ impl FilePane {
             .valign(gtk4::Align::Center)
             .build();
         toolbar.append(&btn_search);
+        let btn_select = gtk4::ToggleButton::builder()
+            .icon_name(icons::pick(icons::SELECT))
+            .tooltip_text("Çoklu seçim modu (Esc ile çık) — Ctrl+tık her zaman çalışır")
+            .css_classes(["flat"])
+            .valign(gtk4::Align::Center)
+            .build();
+        toolbar.append(&btn_select);
 
         // "more" menu
         let more = gtk4::MenuButton::builder()
@@ -222,9 +239,25 @@ impl FilePane {
         let search_rev = gtk4::Revealer::builder().child(&search_box).transition_type(gtk4::RevealerTransitionType::SlideDown).build();
         root.append(&search_rev);
 
+        // Selection-mode bar
+        let selbar = gtk4::Box::builder().orientation(gtk4::Orientation::Horizontal).spacing(6).css_classes(["selection-bar"]).build();
+        let sel_count = gtk4::Label::builder().label("Seçim yok").xalign(0.0).hexpand(true).css_classes(["heading"]).build();
+        selbar.append(&sel_count);
+        let sb_all = gtk4::Button::builder().label("Tümü").css_classes(["flat", "small-btn"]).build();
+        let sb_transfer = gtk4::Button::builder().label(if local { "Yükle" } else { "İndir" }).css_classes(["soft", "small-btn"]).build();
+        let sb_delete = gtk4::Button::builder().label("Sil").css_classes(["danger", "small-btn"]).build();
+        let sb_done = gtk4::Button::builder().label("Bitti").css_classes(["accent", "small-btn"]).build();
+        for b in [&sb_all, &sb_transfer, &sb_delete, &sb_done] {
+            selbar.append(b);
+        }
+        let selbar_rev = gtk4::Revealer::builder().child(&selbar).transition_type(gtk4::RevealerTransitionType::SlideDown).transition_duration(200).build();
+        root.append(&selbar_rev);
+
         // --- table (GtkColumnView: one widget per row, so rows can be
         // rounded, animated and carry a click-to-select check)
         let model = gio::ListStore::new::<BoxedAnyObject>();
+        // Filled in once the pane exists; cell drag handles reach it through this.
+        let pane_slot: Rc<RefCell<Weak<FilePane>>> = Rc::new(RefCell::new(Weak::new()));
         let selection = gtk4::MultiSelection::new(Some(model.clone()));
         let view = gtk4::ColumnView::builder()
             .model(&selection)
@@ -238,18 +271,32 @@ impl FilePane {
         // Name column: select-circle + icon + name
         let name_factory = gtk4::SignalListItemFactory::new();
         let sel_c = selection.clone();
+        let slot = Rc::clone(&pane_slot);
+        let select_mode = Rc::new(Cell::new(false));
+        let check_revealers: Rc<RefCell<Vec<glib::WeakRef<gtk4::Revealer>>>> = Rc::new(RefCell::new(Vec::new()));
+        let (mode_c, checks_c) = (Rc::clone(&select_mode), Rc::clone(&check_revealers));
         name_factory.connect_setup(move |_, obj| {
             let li = obj.downcast_ref::<gtk4::ListItem>().expect("ListItem");
             let row = gtk4::Box::builder().orientation(gtk4::Orientation::Horizontal).spacing(10).css_classes(["name-cell"]).build();
             let check = gtk4::CheckButton::builder().css_classes(["row-check"]).valign(gtk4::Align::Center).tooltip_text("Seç").build();
+            // Shown only in selection mode, sliding in.
+            let check_rev = gtk4::Revealer::builder()
+                .child(&check)
+                .transition_type(gtk4::RevealerTransitionType::SlideRight)
+                .transition_duration(180)
+                .reveal_child(mode_c.get())
+                .valign(gtk4::Align::Center)
+                .build();
+            checks_c.borrow_mut().push(check_rev.downgrade());
             let img = gtk4::Image::new();
             img.set_pixel_size(18);
             img.add_css_class("file-icon");
             let lbl = gtk4::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk4::pango::EllipsizeMode::Middle).build();
-            row.append(&check);
+            row.append(&check_rev);
             row.append(&img);
             row.append(&lbl);
             li.set_child(Some(&row));
+            attach_row_drag(&row, li, &slot);
             // Click-to-select: the circle adds/removes this row without
             // touching the rest of the selection.
             let guard = Rc::new(Cell::new(false));
@@ -272,7 +319,7 @@ impl FilePane {
                 g.set(true);
                 c.set_active(li.is_selected());
                 g.set(false);
-                if let Some(row) = c.parent() {
+                if let Some(row) = c.parent().and_then(|r| r.parent()) {
                     if li.is_selected() { row.add_css_class("selected"); } else { row.remove_css_class("selected"); }
                 }
             });
@@ -283,8 +330,9 @@ impl FilePane {
             let it = it.borrow::<FileItem>();
             let row = li.child().and_downcast::<gtk4::Box>().expect("row");
             row.set_widget_name(&format!("pos:{}", li.position()));
-            let check = row.first_child().and_downcast::<gtk4::CheckButton>().expect("check");
-            let img = check.next_sibling().and_downcast::<gtk4::Image>().expect("img");
+            let check_rev = row.first_child().and_downcast::<gtk4::Revealer>().expect("check revealer");
+            let check = check_rev.child().and_downcast::<gtk4::CheckButton>().expect("check");
+            let img = check_rev.next_sibling().and_downcast::<gtk4::Image>().expect("img");
             let lbl = img.next_sibling().and_downcast::<gtk4::Label>().expect("lbl");
             let up = it.name == "..";
             check.set_opacity(if up { 0.0 } else { 1.0 });
@@ -303,9 +351,11 @@ impl FilePane {
 
         let text_col = |title: &str, width: i32, xalign: f32, classes: &'static [&'static str], text: fn(&FileItem) -> String| {
             let f = gtk4::SignalListItemFactory::new();
+            let slot = Rc::clone(&pane_slot);
             f.connect_setup(move |_, obj| {
                 let li = obj.downcast_ref::<gtk4::ListItem>().expect("ListItem");
-                let l = gtk4::Label::builder().xalign(xalign).css_classes(classes.to_vec()).build();
+                let l = gtk4::Label::builder().xalign(xalign).hexpand(true).css_classes(classes.to_vec()).build();
+                attach_row_drag(&l, li, &slot);
                 li.set_child(Some(&l));
             });
             f.connect_bind(move |_, obj| {
@@ -345,7 +395,23 @@ impl FilePane {
         let placeholder_button = gtk4::Button::builder().label("Sunucu seç").css_classes(["accent"]).halign(gtk4::Align::Center).margin_top(6).build();
         ph.append(&placeholder_button);
         stack.add_named(&ph, Some("placeholder"));
-        root.append(&stack);
+        let drop_label = gtk4::Label::new(None);
+        let drop_hint = gtk4::Box::builder().css_classes(["drop-hint"]).spacing(8).build();
+        let drop_icon = gtk4::Image::from_icon_name(icons::pick(if local { icons::DOWNLOAD } else { icons::UPLOAD }));
+        drop_hint.append(&drop_icon);
+        drop_hint.append(&drop_label);
+        let drop_rev = gtk4::Revealer::builder()
+            .child(&drop_hint)
+            .transition_type(gtk4::RevealerTransitionType::Crossfade)
+            .transition_duration(160)
+            .halign(gtk4::Align::Center)
+            .valign(gtk4::Align::End)
+            .margin_bottom(12)
+            .can_target(false)
+            .build();
+        let stack_overlay = gtk4::Overlay::builder().child(&stack).vexpand(true).build();
+        stack_overlay.add_overlay(&drop_rev);
+        root.append(&stack_overlay);
 
         let footer = gtk4::Label::builder().xalign(0.0).css_classes(["caption", "dim", "pane-footer"]).build();
         root.append(&footer);
@@ -379,10 +445,20 @@ impl FilePane {
             show_hidden: Cell::new(false),
             transfer_enabled: Cell::new(local),
             me: RefCell::new(Weak::new()),
+            select_mode,
+            check_revealers,
+            btn_select: btn_select.clone(),
+            selbar_rev,
+            sel_count,
+            sel_before: RefCell::new(None),
+            drop_rev,
+            drop_label,
+            drop_row: RefCell::new(None),
             last_open: Cell::new(None),
             cb,
         });
         *pane.me.borrow_mut() = Rc::downgrade(&pane);
+        *pane_slot.borrow_mut() = Rc::downgrade(&pane);
         *more_me.borrow_mut() = Rc::downgrade(&pane);
         if !local {
             pane.stack.set_visible_child_name("placeholder");
@@ -421,6 +497,33 @@ impl FilePane {
         search.connect_search_changed(move |_| with(&w, |p| p.populate()));
 
         let w = Rc::downgrade(&pane);
+        btn_select.connect_toggled(move |b| with(&w, |p| p.set_select_mode(b.is_active())));
+        let w = Rc::downgrade(&pane);
+        sb_all.connect_clicked(move |_| with(&w, |p| {
+            p.selection.select_all();
+            // ".." is never part of a selection.
+            if p.item(0).map(|i| i.name == "..").unwrap_or(false) {
+                p.selection.unselect_item(0);
+            }
+        }));
+        let w = Rc::downgrade(&pane);
+        sb_transfer.connect_clicked(move |_| with(&w, |p| {
+            let sel = p.selected_items();
+            if !sel.is_empty() && p.transfer_enabled.get() {
+                (p.cb.transfer)(sel);
+            }
+        }));
+        let w = Rc::downgrade(&pane);
+        sb_delete.connect_clicked(move |_| with(&w, |p| {
+            let sel = p.selected_items();
+            if !sel.is_empty() {
+                (p.cb.delete)(sel);
+            }
+        }));
+        let w = Rc::downgrade(&pane);
+        sb_done.connect_clicked(move |_| with(&w, |p| p.btn_select.set_active(false)));
+
+        let w = Rc::downgrade(&pane);
         hidden_switch.connect_active_notify(move |c| with(&w, |p| {
             p.show_hidden.set(c.is_active());
             p.populate();
@@ -446,6 +549,22 @@ impl FilePane {
                 return glib::Propagation::Proceed;
             }
             match event.event_type() {
+                gtk4::gdk::EventType::ButtonPress if p.select_mode.get() => {
+                    // Remember the selection; the row's own handler will make it
+                    // exclusive, and a click restores it with this row toggled.
+                    *p.sel_before.borrow_mut() = Some(p.selection.selection().copy());
+                    press.set(Some((x, y)));
+                }
+                gtk4::gdk::EventType::ButtonRelease if p.select_mode.get() => {
+                    if let (Some((px, py)), Some(before)) = (press.take(), p.sel_before.borrow_mut().take()) {
+                        if (px - x).abs() < 5.0 && (py - y).abs() < 5.0 && !p.on_row_check(x, y) {
+                            if let Some(pos) = p.pos_at(x, y) {
+                                let pane = Rc::clone(&p);
+                                glib::idle_add_local_once(move || pane.toggle_from(&before, pos));
+                            }
+                        }
+                    }
+                }
                 gtk4::gdk::EventType::ButtonPress => {
                     let mods = event.modifier_state();
                     let plain = !mods.intersects(gtk4::gdk::ModifierType::CONTROL_MASK | gtk4::gdk::ModifierType::SHIFT_MASK);
@@ -650,6 +769,42 @@ impl FilePane {
         None
     }
 
+    pub fn set_select_mode(&self, on: bool) {
+        self.select_mode.set(on);
+        if self.btn_select.is_active() != on {
+            self.btn_select.set_active(on);
+        }
+        self.check_revealers.borrow_mut().retain(|w| match w.upgrade() {
+            Some(r) => {
+                r.set_reveal_child(on);
+                true
+            }
+            None => false,
+        });
+        self.selbar_rev.set_reveal_child(on);
+        if on {
+            self.view.add_css_class("select-mode");
+        } else {
+            self.view.remove_css_class("select-mode");
+        }
+        self.update_footer();
+    }
+
+    /// Selection-mode click: `before` with `pos` toggled.
+    fn toggle_from(&self, before: &gtk4::Bitset, pos: u32) {
+        if self.item(pos).map(|i| i.name == "..").unwrap_or(true) {
+            return;
+        }
+        let next = before.copy();
+        if next.contains(pos) {
+            next.remove(pos);
+        } else {
+            next.add(pos);
+        }
+        let all = gtk4::Bitset::new_range(0, self.model.n_items());
+        self.selection.set_selection(&next, &all);
+    }
+
     /// Whether (x, y) is on a row's select circle.
     fn on_row_check(&self, x: f64, y: f64) -> bool {
         let mut w = self.view.pick(x, y, gtk4::PickFlags::DEFAULT);
@@ -719,6 +874,10 @@ impl FilePane {
             text.clear();
         }
         self.footer.set_text(&text);
+        self.sel_count.set_text(&match sel.len() {
+            0 => "Seçim yok".to_string(),
+            n => format!("{} seçili", n),
+        });
         self.btn_transfer.set_sensitive(self.transfer_enabled.get() && !sel.is_empty());
     }
 
@@ -903,6 +1062,8 @@ impl FilePane {
                     return glib::Propagation::Proceed;
                 }
                 (p.cb.delete)(sel);
+            } else if key == Key::Escape && p.select_mode.get() {
+                p.set_select_mode(false);
             } else if key == Key::F2 {
                 let sel = p.selected_items();
                 if sel.len() != 1 {
@@ -917,38 +1078,74 @@ impl FilePane {
         self.root.add_controller(keys);
     }
 
-    fn install_dnd(self: &Rc<Self>) {
-        // Drag rows out.
-        let source = gtk4::DragSource::builder().actions(gtk4::gdk::DragAction::COPY).build();
-        let w = Rc::downgrade(self);
-        source.connect_prepare(move |_, x, y| {
-            let p = w.upgrade()?;
-            p.select_under(x, y)?;
-            let items = p.selected_items();
-            if items.is_empty() {
-                return None;
+    /// Folder a drop at (x, y) would go into, and the row widget to highlight.
+    fn drop_dir_at(&self, x: f64, y: f64) -> (String, Option<gtk4::Widget>) {
+        if let Some(pos) = self.pos_at(x, y) {
+            if let Some(item) = self.item(pos) {
+                if item.is_dir && item.name != ".." {
+                    let mut w = self.view.pick(x, y, gtk4::PickFlags::DEFAULT);
+                    while let Some(cur) = w {
+                        if cur.css_name() == "row" {
+                            return (item.path, Some(cur));
+                        }
+                        w = cur.parent();
+                    }
+                    return (item.path, None);
+                }
             }
-            DRAGGED.with(|d| *d.borrow_mut() = Some((p.kind, items)));
-            Some(gtk4::gdk::ContentProvider::for_value(&DRAG_MARKER.to_value()))
-        });
-        source.connect_drag_begin(|_, drag| {
-            let n = DRAGGED.with(|d| d.borrow().as_ref().map(|(_, i)| i.clone()).unwrap_or_default());
-            let text = match n.as_slice() {
-                [one] => one.name.clone(),
-                many => format!("{} öğe", many.len()),
-            };
-            let chip = gtk4::Box::builder().css_classes(["drag-chip"]).spacing(6).build();
-            let icon = if n.len() == 1 && n[0].is_dir { icons::FOLDER } else { icons::FILE };
-            chip.append(&gtk4::Image::from_icon_name(icons::pick(icon)));
-            chip.append(&gtk4::Label::new(Some(&text)));
-            gtk4::DragIcon::for_drag(drag).set_child(Some(&chip));
-        });
-        source.connect_drag_end(|_, _, _| {
-            // Clear after the drop handler (same main-loop turn) has run.
-            glib::idle_add_local_once(|| DRAGGED.with(|d| d.borrow_mut().take()).map(|_| ()).unwrap_or(()));
-        });
-        self.view.add_controller(source);
+        }
+        (self.current(), None)
+    }
 
+    fn update_drop_hint(&self, x: f64, y: f64) {
+        let (dir, row) = self.drop_dir_at(x, y);
+        let prev = self.drop_row.borrow_mut().take();
+        if let Some(prev) = prev {
+            prev.remove_css_class("drop-into");
+        }
+        if let Some(r) = &row {
+            r.add_css_class("drop-into");
+        }
+        *self.drop_row.borrow_mut() = row;
+        let verb = if self.kind == PaneKind::Remote { "Yükle" } else { "İndir" };
+        self.drop_label.set_text(&format!("{} → {}", verb, dir));
+        self.drop_rev.set_reveal_child(true);
+    }
+
+    fn clear_drop_hint(&self) {
+        self.root.remove_css_class("drop-target");
+        if let Some(prev) = self.drop_row.borrow_mut().take() {
+            prev.remove_css_class("drop-into");
+        }
+        self.drop_rev.set_reveal_child(false);
+    }
+
+    /// Starts a drag of the row at `pos` (selecting it first unless it is
+    /// already part of the selection).
+    fn begin_row_drag(&self, pos: u32) -> Option<gtk4::gdk::ContentProvider> {
+        if self.item(pos).map(|i| i.name == "..").unwrap_or(true) {
+            return None;
+        }
+        if let Some(before) = self.sel_before.borrow_mut().take() {
+            // Selection mode: drag everything picked so far plus this row.
+            let next = before.copy();
+            next.add(pos);
+            self.selection.set_selection(&next, &gtk4::Bitset::new_range(0, self.model.n_items()));
+        } else if !self.selection.is_selected(pos) {
+            self.selection.select_item(pos, true);
+        }
+        let items = self.selected_items();
+        if items.is_empty() {
+            return None;
+        }
+        dnd_debug(&format!("drag {:?}: {} item(s)", self.kind, items.len()));
+        DRAGGED.with(|d| *d.borrow_mut() = Some((self.kind, items)));
+        Some(gtk4::gdk::ContentProvider::for_value(&DRAG_MARKER.to_value()))
+    }
+
+    fn install_dnd(self: &Rc<Self>) {
+        // Rows are dragged from their cells (see attach_row_drag); the list
+        // item's click gesture would swallow a drag source on the view.
         // Accept drops.
         let target = gtk4::DropTarget::new(glib::Type::INVALID, gtk4::gdk::DragAction::COPY);
         let mut types = vec![String::static_type()];
@@ -959,6 +1156,7 @@ impl FilePane {
         let w = Rc::downgrade(self);
         target.connect_accept(move |_, drop| {
             let Some(p) = w.upgrade() else { return false };
+            dnd_debug(&format!("accept? {:?} formats={}", p.kind, drop.formats().to_str()));
             if p.current().is_empty() && p.stack.visible_child_name().as_deref() != Some("list") {
                 return false;
             }
@@ -970,16 +1168,25 @@ impl FilePane {
             DRAGGED.with(|d| d.borrow().as_ref().map(|(k, _)| *k != p.kind).unwrap_or(false))
         });
         let w = Rc::downgrade(self);
-        target.connect_enter(move |_, _, _| {
-            with(&w, |p| p.root.add_css_class("drop-target"));
+        target.connect_enter(move |_, x, y| {
+            with(&w, |p| {
+                p.root.add_css_class("drop-target");
+                p.update_drop_hint(x, y);
+            });
             gtk4::gdk::DragAction::COPY
         });
         let w = Rc::downgrade(self);
-        target.connect_leave(move |_| with(&w, |p| p.root.remove_css_class("drop-target")));
+        target.connect_motion(move |_, x, y| {
+            with(&w, |p| p.update_drop_hint(x, y));
+            gtk4::gdk::DragAction::COPY
+        });
+        let w = Rc::downgrade(self);
+        target.connect_leave(move |_| with(&w, |p| p.clear_drop_hint()));
         let w = Rc::downgrade(self);
         target.connect_drop(move |t, value, x, y| {
             let Some(p) = w.upgrade() else { return false };
-            p.root.remove_css_class("drop-target");
+            dnd_debug(&format!("drop on {:?} type={}", p.kind, value.type_()));
+            p.clear_drop_hint();
             // Dropped on a folder row: into that folder.
             let widget = t.widget();
             let mut dir = p.current();
@@ -1029,6 +1236,47 @@ fn event_point(ctrl: &gtk4::EventControllerLegacy, event: &gtk4::gdk::Event) -> 
     let (tx, ty) = native.surface_transform();
     let pt = native.upcast_ref::<gtk4::Widget>().compute_point(&widget, &gtk4::graphene::Point::new((ex - tx) as f32, (ey - ty) as f32))?;
     Some((pt.x() as f64, pt.y() as f64))
+}
+
+/// Makes a cell widget a drag handle for its row.
+fn attach_row_drag(widget: &impl IsA<gtk4::Widget>, li: &gtk4::ListItem, pane: &Rc<RefCell<Weak<FilePane>>>) {
+    let source = gtk4::DragSource::builder().actions(gtk4::gdk::DragAction::COPY).build();
+    let (liw, pw) = (li.downgrade(), Rc::clone(pane));
+    source.connect_prepare(move |_, _, _| {
+        let li = liw.upgrade()?;
+        let p = pw.borrow().upgrade()?;
+        p.begin_row_drag(li.position())
+    });
+    source.connect_drag_begin(|_, drag| {
+        let n = DRAGGED.with(|d| d.borrow().as_ref().map(|(_, i)| i.clone()).unwrap_or_default());
+        let text = match n.as_slice() {
+            [one] => one.name.clone(),
+            many => format!("{} öğe", many.len()),
+        };
+        let chip = gtk4::Box::builder().css_classes(["drag-chip"]).spacing(8).build();
+        let img = gtk4::Image::new();
+        img.set_pixel_size(18);
+        match n.as_slice() {
+            [one] => crate::ui::file_icons::apply(&img, &one.name, one.is_dir),
+            _ => img.set_icon_name(Some(icons::pick(icons::FILE))),
+        }
+        chip.append(&img);
+        chip.append(&gtk4::Label::new(Some(&text)));
+        gtk4::DragIcon::for_drag(drag).set_child(Some(&chip));
+    });
+    source.connect_drag_end(|_, _, _| {
+        // Clear after the drop handler (same main-loop turn) has run.
+        glib::idle_add_local_once(|| {
+            DRAGGED.with(|d| d.borrow_mut().take());
+        });
+    });
+    widget.add_controller(source);
+}
+
+fn dnd_debug(msg: &str) {
+    if std::env::var_os("SHIFT_DEBUG").is_some() {
+        eprintln!("DND {}", msg);
+    }
 }
 
 fn find_menubutton(w: &gtk4::Widget) -> Option<gtk4::MenuButton> {

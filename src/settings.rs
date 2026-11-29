@@ -28,6 +28,7 @@ pub struct AppSettings {
     pub auto_clear_transfers: bool,
 
     pub panel_visible: bool,
+    pub sidebar_visible: bool,
     pub panel_height: i32,
     /// "transfers" | "log"
     pub panel_tab: String,
@@ -52,6 +53,7 @@ impl Default for AppSettings {
             notify_transfers: true,
             auto_clear_transfers: false,
             panel_visible: true,
+            sidebar_visible: true,
             panel_height: 200,
             panel_tab: "log".into(),
             window_width: 1180,
