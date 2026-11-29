@@ -5,6 +5,7 @@ fn main() {
     println!("cargo:rerun-if-changed=data/icons/hicolor");
     println!("cargo:rerun-if-changed=data/style.css");
     println!("cargo:rerun-if-changed=data/icons/shift/scalable/actions");
+    println!("cargo:rerun-if-changed=data/icons/material/scalable/mimetypes");
 
     let status = Command::new("glib-compile-resources")
         .args(&[

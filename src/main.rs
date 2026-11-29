@@ -22,6 +22,8 @@ use ui::theme::{Style, Theme};
 use ui::transfers::{TransferState, TransfersPage};
 
 const APP_ID: &str = "com.ensignsoft.Shift";
+/// Gap between floating cards and around them (px).
+const GAP: i32 = 2;
 
 /// Messages from worker threads to the UI thread.
 pub enum AppEvent {
@@ -59,6 +61,8 @@ struct Shared {
     profile: Arc<Mutex<Option<ServerProfile>>>,
     gen: Arc<AtomicU64>,
     tx: async_channel::Sender<AppEvent>,
+    /// Last time the control connection was known to be alive.
+    last_used: Arc<Mutex<std::time::Instant>>,
 }
 
 impl Shared {
@@ -93,9 +97,46 @@ impl Shared {
                 return;
             }
             if let Some(c) = lock.as_mut() {
+                if let Err(e) = me.revive(c) {
+                    me.send(AppEvent::Error(e));
+                    return;
+                }
                 f(&me, c, expected);
+                me.touch();
             }
         });
+    }
+
+    fn touch(&self) {
+        *self.last_used.lock().unwrap_or_else(|e| e.into_inner()) = std::time::Instant::now();
+    }
+
+    fn idle_secs(&self) -> u64 {
+        self.last_used.lock().unwrap_or_else(|e| e.into_inner()).elapsed().as_secs()
+    }
+
+    /// Makes sure `c` is usable before an operation: after a quiet period it
+    /// pings the server and, if the server has dropped the session (idle
+    /// timeout), reconnects with the saved profile.
+    fn revive(&self, c: &mut ClientConnection) -> Result<(), String> {
+        if self.idle_secs() >= 10 && BackendEngine::keepalive(c).is_err() {
+            let profile = self.profile.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let Some(profile) = profile else { return Err("Bağlantı kapalı.".into()) };
+            self.log("status", "Sunucu bağlantıyı kapatmış (boşta kalma süresi). Yeniden bağlanılıyor…");
+            match BackendEngine::connect_profile(&profile) {
+                Ok(fresh) => {
+                    *c = fresh;
+                    self.log("response", "Bağlantı yenilendi.");
+                }
+                Err(e) => {
+                    let msg = format!("Yeniden bağlanılamadı: {}", e);
+                    self.log("error", msg.clone());
+                    return Err(msg);
+                }
+            }
+        }
+        self.touch();
+        Ok(())
     }
 
     fn refresh_remote(&self, c: &mut ClientConnection, gen: u64, dir: &str) {
@@ -229,6 +270,7 @@ fn build_ui(app: &gtk4::Application) {
         profile: Arc::new(Mutex::new(None)),
         gen: Arc::new(AtomicU64::new(0)),
         tx,
+        last_used: Arc::new(Mutex::new(std::time::Instant::now())),
     };
     let log_page = Rc::new(LogPage::new());
     let transfers = Rc::new(TransfersPage::new());
@@ -263,7 +305,13 @@ fn build_ui(app: &gtk4::Application) {
                             return;
                         }
                     };
+                    if let Err(e) = sh.revive(c) {
+                        sh.send(AppEvent::Transfer(id, display, true, TransferState::Failed(e.clone())));
+                        sh.send(AppEvent::Error(e));
+                        return;
+                    }
                     upload_job(&sh, c, expected, id, &display, &path, &remote_dir, policy, &cancel);
+                    sh.touch();
                 });
             }
         })
@@ -292,7 +340,13 @@ fn build_ui(app: &gtk4::Application) {
                             return;
                         }
                     };
+                    if let Err(e) = sh.revive(c) {
+                        sh.send(AppEvent::Transfer(id, display, false, TransferState::Failed(e.clone())));
+                        sh.send(AppEvent::Error(e));
+                        return;
+                    }
                     download_job(&sh, c, id, &display, &item, &local_dir, policy, &cancel);
+                    sh.touch();
                 });
             }
         })
@@ -552,6 +606,7 @@ fn build_ui(app: &gtk4::Application) {
                     let local_dir = srv.default_local_dir.clone().filter(|d| !d.trim().is_empty());
                     *sh.profile.lock().unwrap_or_else(|e| e.into_inner()) = Some(srv);
                     *sh.conn.lock().unwrap_or_else(|e| e.into_inner()) = Some(conn);
+                    sh.touch();
                     sh.send(AppEvent::Connected(my_gen, banner, dir, show_hidden, local_dir, items));
                 }
                 Err(e) => {
@@ -559,7 +614,7 @@ fn build_ui(app: &gtk4::Application) {
                         return;
                     }
                     sh.log("error", e.clone());
-                    sh.send(AppEvent::Error(format!("Bağlantı hatası: {}", e)));
+                    sh.send(AppEvent::Error(e));
                 }
             });
         }
@@ -577,8 +632,8 @@ fn build_ui(app: &gtk4::Application) {
     // Files: local | remote
     let files_page = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Vertical)
-        .spacing(12)
-        .margin_top(16).margin_bottom(14).margin_start(18).margin_end(18)
+        .spacing(GAP)
+        .margin_top(GAP).margin_bottom(GAP).margin_start(GAP).margin_end(GAP)
         .build();
     let files_head = gtk4::Box::builder().orientation(gtk4::Orientation::Horizontal).spacing(10).css_classes(["files-header"]).build();
     files_head.append(&gtk4::Label::builder().label("Dosyalar").css_classes(["page-title"]).build());
@@ -604,7 +659,7 @@ fn build_ui(app: &gtk4::Application) {
         .resize_end_child(true)
         .shrink_start_child(false)
         .shrink_end_child(false)
-        .wide_handle(true)
+        .wide_handle(false)
         .vexpand(true)
         .css_classes(["split"])
         .build();
@@ -828,12 +883,13 @@ fn build_ui(app: &gtk4::Application) {
 
     // ----------------------------------------------------------- layout
     // Floating cards: sidebar and bottom panel sit inset on the window background.
-    sidebar.set_margin_start(10);
-    sidebar.set_margin_top(if csd { 2 } else { 10 });
-    sidebar.set_margin_bottom(10);
-    panel.set_margin_start(6);
-    panel.set_margin_end(10);
-    panel.set_margin_bottom(10);
+    // One gap everywhere so card edges line up (same top, same bottom).
+    sidebar.set_margin_start(GAP);
+    sidebar.set_margin_top(GAP);
+    sidebar.set_margin_bottom(GAP);
+    panel.set_margin_start(GAP);
+    panel.set_margin_end(GAP);
+    panel.set_margin_bottom(GAP);
     let main_col = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     main_col.append(&page_stack);
     main_col.append(&panel);
@@ -917,7 +973,9 @@ fn build_ui(app: &gtk4::Application) {
                         }
                         // Debug aid: exercise the same transfer paths a drop uses.
                         if let Ok(p) = std::env::var("SHIFT_DEBUG_UPLOAD") {
-                            dbg_up(vec![PathBuf::from(p)], dir.clone());
+                            let delay = std::env::var("SHIFT_DEBUG_DELAY_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                            let (up, d) = (Rc::clone(&dbg_up), dir.clone());
+                            glib::timeout_add_local_once(std::time::Duration::from_millis(delay), move || up(vec![PathBuf::from(p)], d));
                         }
                         if let Ok(name) = std::env::var("SHIFT_DEBUG_DOWNLOAD") {
                             let items: Vec<FileItem> = rp_items(&rp, &name);
@@ -993,6 +1051,27 @@ fn build_ui(app: &gtk4::Application) {
             lp.set_transfer_enabled(false);
             hosts_reload();
             log_page.append_log("status", "Bağlantı sonlandırıldı.");
+        });
+    }
+
+    // Keep idle sessions open: shared hosts drop the control connection
+    // after ~60 s without commands. Skips while a transfer holds the lock.
+    {
+        let sh = shared.clone();
+        glib::timeout_add_seconds_local(25, move || {
+            if sh.idle_secs() >= 25 {
+                let sh = sh.clone();
+                std::thread::spawn(move || {
+                    if let Ok(mut lock) = sh.conn.try_lock() {
+                        if let Some(c) = lock.as_mut() {
+                            if BackendEngine::keepalive(c).is_ok() {
+                                sh.touch();
+                            }
+                        }
+                    }
+                });
+            }
+            glib::ControlFlow::Continue
         });
     }
 

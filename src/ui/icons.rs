@@ -12,7 +12,9 @@ pub const FOLDER: &[&str] = &["shift-folder-symbolic", "folder-symbolic"];
 pub const FOLDER_OPEN: &[&str] = &["shift-folder-open-symbolic", "folder-open-symbolic"];
 pub const FOLDER_NEW: &[&str] = &["shift-folder-new-symbolic", "folder-new-symbolic"];
 pub const FILE: &[&str] = &["shift-file-text-symbolic", "text-x-generic-symbolic"];
+#[allow(dead_code)]
 pub const ARCHIVE: &[&str] = &["shift-archive-symbolic", "package-x-generic-symbolic"];
+#[allow(dead_code)]
 pub const IMAGE: &[&str] = &["shift-image-symbolic", "image-x-generic-symbolic"];
 pub const UPLOAD: &[&str] = &["shift-upload-symbolic", "document-send-symbolic"];
 pub const DOWNLOAD: &[&str] = &["shift-download-symbolic", "folder-download-symbolic"];
@@ -43,6 +45,8 @@ pub const SEND_RIGHT: &[&str] = &["shift-send-right-symbolic", "go-next-symbolic
 pub const SEND_LEFT: &[&str] = &["shift-send-left-symbolic", "go-previous-symbolic"];
 pub const SLIDERS: &[&str] = &["shift-sliders-symbolic", "preferences-system-symbolic"];
 pub const OPEN_EXTERNAL: &[&str] = &["shift-open-external-symbolic", "document-open-symbolic"];
+pub const WARNING: &[&str] = &["shift-warning-symbolic", "dialog-warning-symbolic"];
+pub const CHECK: &[&str] = &["shift-check-symbolic", "object-select-symbolic"];
 
 /// First candidate present in the icon theme (bundled icons included).
 pub fn pick(candidates: &[&'static str]) -> &'static str {

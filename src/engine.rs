@@ -217,6 +217,17 @@ impl BackendEngine {
         }
     }
 
+    /// Cheap round trip that keeps idle sessions open (Pure-FTPd and many
+    /// shared hosts drop the control connection after ~60 s) and tells
+    /// whether the connection is still usable.
+    pub fn keepalive(conn: &mut ClientConnection) -> Result<(), String> {
+        match conn {
+            ClientConnection::Ftp(ftp) => ftp.noop().map_err(|e| e.to_string()),
+            ClientConnection::Ftps(ftps) => ftps.noop().map_err(|e| e.to_string()),
+            ClientConnection::Sftp { sftp, .. } => sftp.stat(Path::new(".")).map(|_| ()).map_err(|e| e.to_string()),
+        }
+    }
+
     pub fn remote_file_exists(conn: &mut ClientConnection, remote_dir: &str, name: &str) -> bool {
         let full = if remote_dir == "/" {
             format!("/{}", name)

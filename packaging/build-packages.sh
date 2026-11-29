@@ -43,6 +43,7 @@ for s in 16 24 32 48 64 128 256 512; do
 done
 install -Dm644 README.md "$STAGE/usr/share/doc/$NAME/README.md"
 install -Dm644 data/icons/shift/LICENSE-phosphor "$STAGE/usr/share/doc/$NAME/LICENSE-phosphor"
+install -Dm644 data/icons/material/LICENSE-material-icon-theme "$STAGE/usr/share/doc/$NAME/LICENSE-material-icon-theme"
 
 SUMMARY="FTP, FTPS ve SFTP dosya aktarım istemcisi"
 MAINTAINER=${MAINTAINER:-"$(git config user.name) <$(git config user.email)>"}
@@ -76,6 +77,7 @@ mkdir -p "%{buildroot}" && cp -a "$STAGE/." "%{buildroot}/"
 /usr/share/icons/hicolor/*/apps/$APP_ID.png
 %doc /usr/share/doc/$NAME/README.md
 %license /usr/share/doc/$NAME/LICENSE-phosphor
+%license /usr/share/doc/$NAME/LICENSE-material-icon-theme
 
 %changelog
 * $(LC_ALL=C date '+%a %b %d %Y') $MAINTAINER - $VERSION-1

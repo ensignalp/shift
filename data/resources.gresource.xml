@@ -37,6 +37,8 @@
     <file alias="icons/scalable/actions/shift-transfers-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-transfers-symbolic.svg</file>
     <file alias="icons/scalable/actions/shift-up-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-up-symbolic.svg</file>
     <file alias="icons/scalable/actions/shift-upload-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-upload-symbolic.svg</file>
+    <file alias="icons/scalable/actions/shift-warning-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-warning-symbolic.svg</file>
+    <file alias="icons/scalable/actions/shift-check-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-check-symbolic.svg</file>
     <file alias="icons/scalable/actions/shift-computer-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-computer-symbolic.svg</file>
     <file alias="icons/scalable/actions/shift-home-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-home-symbolic.svg</file>
     <file alias="icons/scalable/actions/shift-search-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-search-symbolic.svg</file>
@@ -47,5 +49,88 @@
     <file alias="icons/scalable/actions/shift-send-left-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-send-left-symbolic.svg</file>
     <file alias="icons/scalable/actions/shift-sliders-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-sliders-symbolic.svg</file>
     <file alias="icons/scalable/actions/shift-open-external-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-open-external-symbolic.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-javascript.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-javascript.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-typescript.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-typescript.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-react.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-react.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-react_ts.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-react_ts.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-json.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-json.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-html.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-html.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-css.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-css.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-sass.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-sass.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-less.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-less.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-python.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-python.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-rust.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-rust.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-go.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-go.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-java.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-java.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-kotlin.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-kotlin.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-c.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-c.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-cpp.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-cpp.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-h.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-h.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-hpp.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-hpp.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-csharp.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-csharp.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-php.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-php.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-ruby.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-ruby.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-swift.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-swift.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-dart.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-dart.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-vue.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-vue.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-svelte.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-svelte.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-markdown.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-markdown.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-yaml.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-yaml.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-toml.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-toml.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-xml.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-xml.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-console.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-console.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-docker.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-docker.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-git.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-git.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-lock.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-lock.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-tune.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-tune.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-database.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-database.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-lua.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-lua.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-log.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-log.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-svg.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-svg.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-open.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-open.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-src.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-src.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-node.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-node.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-git.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-git.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-dist.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-dist.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-public.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-public.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-images.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-images.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-docs.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-docs.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-test.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-test.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-config.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-config.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-scripts.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-scripts.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-components.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-components.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-lib.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-lib.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-android.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-android.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-ios.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-ios.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-github.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-github.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-folder-vscode.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-folder-vscode.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-settings.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-settings.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-nodejs.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-nodejs.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-npm.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-npm.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-yarn.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-yarn.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-pnpm.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-pnpm.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-license.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-license.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-readme.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-readme.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-makefile.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-makefile.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-cmake.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-cmake.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-gradle.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-gradle.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-prisma.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-prisma.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-graphql.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-graphql.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-jupyter.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-jupyter.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-r.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-r.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-scala.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-scala.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-elixir.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-elixir.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-erlang.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-erlang.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-haskell.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-haskell.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-perl.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-perl.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-powershell.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-powershell.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-zig.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-zig.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-nix.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-nix.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-vim.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-vim.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-http.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-http.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-certificate.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-certificate.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-key.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-key.svg</file>
+    <file alias="icons/scalable/mimetypes/shift-ft-font.svg" preprocess="xml-stripblanks">icons/material/scalable/mimetypes/shift-ft-font.svg</file>
   </gresource>
 </gresources>

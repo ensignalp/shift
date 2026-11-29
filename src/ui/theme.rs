@@ -109,7 +109,7 @@ fn css(dark: bool, accent: Option<Rgb>, style: &Style) -> String {
     );
     let mut swatches = String::new();
     for (id, colour, _) in ACCENTS {
-        swatches.push_str(&format!("button.swatch.swatch-{id}, button.swatch.swatch-{id}:hover, button.swatch.swatch-{id}:checked {{ background-color: {colour}; }}\n"));
+        swatches.push_str(&format!("button.swatch.swatch-{id}, button.swatch.swatch-{id}:hover, button.swatch.swatch-{id}:checked {{ background-color: {colour}; }}\n.swatch-line.swatch-line-{id} {{ background-color: {colour}; }}\n"));
     }
     let r = style.radius;
     // Window corners (client-side decorations only) and the content clip.
@@ -120,6 +120,13 @@ window.shift.csd .window-content {{ border-bottom-left-radius: {r}px; border-bot
 window.shift.csd.maximized, window.shift.csd.fullscreen, window.shift.csd.tiled, window.shift.csd.tiled-top, window.shift.csd.tiled-left, window.shift.csd.tiled-right, window.shift.csd.tiled-bottom {{ border-radius: 0; }}\n\
 window.shift.csd.maximized > headerbar, window.shift.csd.tiled > headerbar, window.shift.csd.tiled-top > headerbar, window.shift.csd.tiled-left > headerbar, window.shift.csd.tiled-right > headerbar, window.shift.csd.fullscreen > headerbar {{ border-radius: 0; }}\n\
 window.shift.csd.maximized .window-content, window.shift.csd.tiled .window-content, window.shift.csd.tiled-top .window-content, window.shift.csd.tiled-left .window-content, window.shift.csd.tiled-right .window-content, window.shift.csd.tiled-bottom .window-content, window.shift.csd.fullscreen .window-content {{ border-radius: 0; }}\n"
+    );
+    // Floating cards sit 2px inside the window, so their radius is the
+    // window radius minus that gap (concentric corners).
+    let inner = if r == 0 { 10 } else { r.saturating_sub(2).max(6) };
+    let radius = radius + &format!(
+        ".sidebar, .bottom-panel, .files-header, .pane {{ border-radius: {inner}px; }}\n\
+paned.split > separator {{ min-width: 2px; min-height: 2px; }}\n"
     );
     let density = if style.compact { COMPACT } else { "" };
     defs + RULES + &swatches + &radius + density
@@ -199,7 +206,7 @@ menubutton.nav-item > button:hover, menubutton.nav-item > button:checked { backg
 .stat-value { font-size: 1.35em; font-weight: 700; }
 
 flowbox.host-grid > flowboxchild { padding: 0; background: none; border-radius: 16px; outline: none; }
-flowbox.host-grid > flowboxchild:focus-visible > .host-card { box-shadow: 0 0 0 3px alpha(@shift_accent, 0.30); }
+flowbox.host-grid > flowboxchild:focus-visible > .host-card { box-shadow: 0 0 0 1px alpha(@shift_accent, 0.45); }
 .host-card {
     padding: 14px;
     transition: background-color 200ms ease, box-shadow 240ms cubic-bezier(0.2, 0.8, 0.2, 1), transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -226,7 +233,7 @@ flowbox.host-grid > flowboxchild:focus-visible > .host-card { box-shadow: 0 0 0 
     font-weight: 600;
 }
 .status-dot { min-width: 8px; min-height: 8px; border-radius: 999px; background-color: @shift_sub; }
-.status-dot.online { background-color: @shift_success; box-shadow: 0 0 0 3px alpha(@shift_success, 0.18); }
+.status-dot.online { background-color: @shift_success; box-shadow: 0 0 0 2px alpha(@shift_success, 0.18); }
 .text-success { color: @shift_success; }
 .text-danger { color: @shift_danger; }
 
@@ -245,9 +252,9 @@ window.shift dropdown > button, .shift-dialog entry, .shift-dialog passwordentry
 }
 window.shift entry:focus-within, window.shift passwordentry:focus-within, window.shift searchentry:focus-within,
 .shift-dialog entry:focus-within, .shift-dialog passwordentry:focus-within {
-    border-color: alpha(@shift_accent, 0.65);
+    border-color: alpha(@shift_accent, 0.55);
     outline: none;
-    box-shadow: 0 0 0 4px alpha(@shift_accent, 0.14);
+    box-shadow: 0 0 0 2px alpha(@shift_accent, 0.14);
 }
 entry.error, passwordentry.error { border-color: @shift_danger; }
 .omnibox { min-height: 42px; border-radius: 12px; font-size: 1.02em; }
@@ -371,7 +378,7 @@ progressbar.transfer-progress progress {
 
 /* ---- dual pane ---- */
 .pane { border-radius: 16px; }
-.pane.drop-target { border-color: @shift_accent; box-shadow: 0 0 0 3px alpha(@shift_accent, 0.25); }
+.pane.drop-target { border-color: alpha(@shift_accent, 0.7); box-shadow: 0 0 0 1px alpha(@shift_accent, 0.25); background-color: alpha(@shift_accent, 0.04); }
 .pane-header { padding: 10px 12px 8px 12px; }
 .pane-toolbar { padding: 2px 8px 8px 8px; border-bottom: 1px solid @shift_border; }
 .pane-toolbar button.flat { min-width: 30px; min-height: 30px; padding: 0; }
@@ -384,7 +391,7 @@ scrolledwindow.breadcrumb { min-height: 32px; margin: 0 4px; }
 .breadcrumb button.crumb { padding: 2px 6px; min-height: 26px; font-weight: 500; color: @shift_sub; }
 .breadcrumb button.crumb.current { color: @shift_text; font-weight: 700; }
 button.transfer-btn { padding: 4px 12px; }
-paned.split > separator { min-width: 12px; background: none; background-image: none; box-shadow: none; border: none; }
+paned.split > separator { min-width: 2px; background: none; background-image: none; box-shadow: none; border: none; }
 .drag-chip {
     background-color: @shift_accent;
     color: white;
@@ -436,22 +443,6 @@ button.small-btn { padding: 2px 10px; font-size: 0.9em; }
 .pref-row { padding: 12px 16px; min-height: 48px; border-bottom: 1px solid alpha(@shift_border, 0.7); }
 .pref-row:last-child { border-bottom: none; }
 .pref-title { font-weight: 600; }
-button.swatch, button.swatch:hover, button.swatch:checked {
-    background-image: none;
-}
-button.swatch {
-    min-width: 24px;
-    min-height: 24px;
-    padding: 0;
-    border-radius: 999px;
-    border: none;
-    box-shadow: inset 0 0 0 1px alpha(black, 0.12);
-    transition: box-shadow 200ms ease, transform 160ms ease;
-}
-button.swatch:hover { transform: scale(1.08); }
-button.swatch.swatch-system { background-color: @shift_chip; color: @shift_sub; }
-button.swatch.swatch-system image { -gtk-icon-size: 14px; }
-button.swatch:checked { box-shadow: 0 0 0 2px @shift_card, 0 0 0 4px alpha(@shift_text, 0.85); }
 
 /* ---- motion ---- */
 @keyframes shift-pop {
@@ -482,7 +473,7 @@ button.nav-item:active, button.swatch:active { transform: scale(0.98); }
 window.shift *:focus-visible, .shift-dialog *:focus-visible { outline: none; }
 window.shift button:focus-visible, .shift-dialog button:focus-visible,
 window.shift switch:focus-visible, .shift-dialog switch:focus-visible {
-    box-shadow: 0 0 0 3px alpha(@shift_accent, 0.35);
+    box-shadow: 0 0 0 1px alpha(@shift_accent, 0.55);
 }
 treeview.data-table:focus-visible { box-shadow: none; }
 treeview.data-table:selected:focus, treeview.data-table:selected { background-color: alpha(@shift_accent, 0.20); }
@@ -567,7 +558,7 @@ window.shift switch > slider, .shift-dialog switch > slider {
 }
 window.shift switch:checked > slider, .shift-dialog switch:checked > slider { background-color: white; }
 window.shift switch image, .shift-dialog switch image { color: transparent; opacity: 0; }
-window.shift switch:focus-visible, .shift-dialog switch:focus-visible { box-shadow: 0 0 0 3px alpha(rgb(148, 118, 255), 0.35); }
+window.shift switch:focus-visible, .shift-dialog switch:focus-visible { box-shadow: 0 0 0 1px alpha(rgb(148, 118, 255), 0.6); }
 window.shift check, .shift-dialog check {
     border-radius: 6px;
     border: 1.5px solid alpha(@shift_text, 0.30);
@@ -584,6 +575,68 @@ button.disclosure:hover { background: none; }
 button.disclosure:hover .section-title { color: @shift_text; }
 button.disclosure image.chevron { -gtk-icon-size: 12px; color: @shift_sub; transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
 button.disclosure:checked image.chevron { transform: rotate(90deg); }
+
+/* ---- accent swatches ---- */
+button.swatch, button.swatch:hover, button.swatch:checked {
+    min-width: 26px;
+    min-height: 26px;
+    padding: 0;
+    border-radius: 8px;
+    border: none;
+    background-image: none;
+    box-shadow: inset 0 0 0 1px alpha(black, 0.10);
+    transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 220ms ease;
+}
+button.swatch:hover { transform: translateY(-1px); }
+button.swatch.swatch-system { background-color: @shift_chip; color: @shift_sub; }
+button.swatch image.swatch-system-icon { -gtk-icon-size: 14px; }
+button.swatch image.swatch-check {
+    color: white;
+    -gtk-icon-size: 14px;
+    opacity: 0;
+    transform: scale(0.4);
+    transition: opacity 180ms ease, transform 240ms cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+button.swatch:checked image.swatch-check { opacity: 1; transform: none; }
+.swatch-cell.selected button.swatch { transform: translateY(-2px); box-shadow: 0 4px 12px alpha(black, 0.22); }
+.swatch-line {
+    min-height: 3px;
+    margin: 0 6px;
+    border-radius: 2px;
+    opacity: 0;
+    transform: scaleX(0.2);
+    transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 200ms ease;
+}
+.swatch-line.swatch-line-system { background-color: @shift_accent; }
+.swatch-cell.selected .swatch-line { opacity: 1; transform: none; }
+.swatch-name { font-weight: 600; }
+
+/* ---- message dialogs (error / confirm) ---- */
+window.message-dialog, window.message-dialog.background { background: none; box-shadow: none; }
+.message-body {
+    background-color: @shift_card;
+    border: 1px solid @shift_border;
+    border-radius: 18px;
+    padding: 20px 20px 16px 20px;
+    margin: 18px;
+    box-shadow: 0 18px 48px alpha(black, 0.35);
+}
+.message-icon { min-width: 40px; min-height: 40px; border-radius: 12px; }
+.message-icon image { -gtk-icon-size: 20px; }
+.message-icon.error { background-color: alpha(@shift_warning, 0.15); color: @shift_warning; }
+.message-icon.danger { background-color: alpha(@shift_danger, 0.14); color: @shift_danger; }
+.message-title { font-weight: 700; font-size: 1.08em; }
+.message-text { color: @shift_sub; }
+button.danger-solid {
+    background-color: @shift_danger;
+    background-image: none;
+    color: white;
+    border: none;
+    box-shadow: none;
+    font-weight: 600;
+    padding: 6px 16px;
+}
+button.danger-solid:hover { background-color: shade(@shift_danger, 1.08); }
 
 /* ---- settings dialog ---- */
 .settings-dialog headerbar { min-height: 46px; }
@@ -668,7 +721,7 @@ columnview.file-table > listview > row:selected {
     color: @shift_text;
 }
 columnview.file-table > listview > row:selected:hover { background-color: alpha(@shift_accent, 0.22); }
-columnview.file-table > listview > row:focus-visible { box-shadow: inset 0 0 0 2px alpha(@shift_accent, 0.35); outline: none; }
+columnview.file-table > listview > row:focus-visible { box-shadow: inset 0 0 0 1px alpha(@shift_accent, 0.35); outline: none; }
 columnview.file-table > listview > row > cell { padding: 7px 8px; }
 columnview.file-table.compact > listview > row > cell { padding: 3px 8px; }
 columnview.file-table > listview > rubberband {

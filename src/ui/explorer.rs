@@ -57,6 +57,7 @@ pub struct FilePane {
     view: gtk4::ColumnView,
     path_box: gtk4::Box,
     toolbar: gtk4::Box,
+    crumb_scroll: gtk4::ScrolledWindow,
     search: gtk4::SearchEntry,
     search_rev: gtk4::Revealer,
     btn_back: gtk4::Button,
@@ -75,6 +76,8 @@ pub struct FilePane {
     show_hidden: Cell<bool>,
     transfer_enabled: Cell<bool>,
     me: RefCell<Weak<FilePane>>,
+    /// When a folder was last opened by a single click.
+    last_open: Cell<Option<std::time::Instant>>,
     cb: PaneCallbacks,
 }
 
@@ -88,16 +91,6 @@ pub fn format_size(size: u64) -> String {
         format!("{:.1} MB", b / (1024.0 * 1024.0))
     } else {
         format!("{:.2} GB", b / (1024.0 * 1024.0 * 1024.0))
-    }
-}
-
-fn file_icon(name: &str) -> &'static str {
-    let lower = name.to_lowercase();
-    let ext = lower.rsplit('.').next().unwrap_or("");
-    match ext {
-        "zip" | "tar" | "gz" | "tgz" | "xz" | "bz2" | "7z" | "rar" | "zst" => icons::pick(icons::ARCHIVE),
-        "png" | "jpg" | "jpeg" | "svg" | "webp" | "gif" | "bmp" | "ico" | "avif" => icons::pick(icons::IMAGE),
-        _ => icons::pick(icons::FILE),
     }
 }
 
@@ -250,6 +243,7 @@ impl FilePane {
             let row = gtk4::Box::builder().orientation(gtk4::Orientation::Horizontal).spacing(10).css_classes(["name-cell"]).build();
             let check = gtk4::CheckButton::builder().css_classes(["row-check"]).valign(gtk4::Align::Center).tooltip_text("Seç").build();
             let img = gtk4::Image::new();
+            img.set_pixel_size(18);
             img.add_css_class("file-icon");
             let lbl = gtk4::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk4::pango::EllipsizeMode::Middle).build();
             row.append(&check);
@@ -296,8 +290,11 @@ impl FilePane {
             check.set_opacity(if up { 0.0 } else { 1.0 });
             check.set_sensitive(!up);
             check.set_active(li.is_selected());
-            img.set_icon_name(Some(if up { icons::pick(icons::UP) } else if it.is_dir { icons::pick(icons::FOLDER) } else { file_icon(&it.name) }));
-            if it.is_dir { img.add_css_class("folder"); } else { img.remove_css_class("folder"); }
+            if up {
+                img.set_icon_name(Some(icons::pick(icons::UP)));
+            } else {
+                crate::ui::file_icons::apply(&img, &it.name, it.is_dir);
+            }
             lbl.set_text(if up { "Üst klasör" } else { &it.name });
             if up { lbl.add_css_class("dim"); } else { lbl.remove_css_class("dim"); }
         });
@@ -354,7 +351,6 @@ impl FilePane {
         root.append(&footer);
 
         // Keep the deepest folder of the breadcrumb visible.
-        crumb_scroll.hadjustment().connect_changed(|adj| adj.set_value(adj.upper() - adj.page_size()));
 
         let pane = Rc::new(Self {
             kind,
@@ -364,6 +360,7 @@ impl FilePane {
             view: view.clone(),
             path_box,
             toolbar: toolbar.clone(),
+            crumb_scroll: crumb_scroll.clone(),
             search: search.clone(),
             search_rev: search_rev.clone(),
             btn_back: btn_back.clone(),
@@ -382,6 +379,7 @@ impl FilePane {
             show_hidden: Cell::new(false),
             transfer_enabled: Cell::new(local),
             me: RefCell::new(Weak::new()),
+            last_open: Cell::new(None),
             cb,
         });
         *pane.me.borrow_mut() = Rc::downgrade(&pane);
@@ -431,9 +429,58 @@ impl FilePane {
         let w = Rc::downgrade(&pane);
         selection.connect_selection_changed(move |_, _, _| with(&w, |p| p.update_footer()));
 
+        // One click opens folders; Ctrl/Shift+click and the row circle select.
+        // Files are selected by a click and opened by a double click.
+        // A legacy controller sees raw button events without taking part in
+        // gesture claiming, so the rows' own selection and drag-and-drop keep
+        // working untouched.
+        let raw = gtk4::EventControllerLegacy::new();
+        raw.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let press: Rc<Cell<Option<(f64, f64)>>> = Rc::new(Cell::new(None));
+        let w = Rc::downgrade(&pane);
+        raw.connect_event(move |ctrl, event| {
+            let Some(p) = w.upgrade() else { return glib::Propagation::Proceed };
+            let Some((x, y)) = event_point(ctrl, event) else { return glib::Propagation::Proceed };
+            let primary = event.downcast_ref::<gtk4::gdk::ButtonEvent>().map(|b| b.button() == 1).unwrap_or(false);
+            if !primary {
+                return glib::Propagation::Proceed;
+            }
+            match event.event_type() {
+                gtk4::gdk::EventType::ButtonPress => {
+                    let mods = event.modifier_state();
+                    let plain = !mods.intersects(gtk4::gdk::ModifierType::CONTROL_MASK | gtk4::gdk::ModifierType::SHIFT_MASK);
+                    // Second press of a double click on the folder we just opened: ignore.
+                    let recent = p.last_open.get().map(|t| t.elapsed().as_millis() < 500).unwrap_or(false);
+                    press.set(if plain && !recent && !p.on_row_check(x, y) { Some((x, y)) } else { None });
+                }
+                gtk4::gdk::EventType::ButtonRelease => {
+                    if let Some((px, py)) = press.take() {
+                        // A real click, not a drag or rubberband.
+                        if (px - x).abs() < 5.0 && (py - y).abs() < 5.0 {
+                            if let Some(item) = p.pos_at(x, y).and_then(|pos| p.item(pos)) {
+                                if item.is_dir {
+                                    p.last_open.set(Some(std::time::Instant::now()));
+                                    let pane = Rc::clone(&p);
+                                    glib::idle_add_local_once(move || pane.activate(item));
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+            glib::Propagation::Proceed
+        });
+        view.add_controller(raw);
+
         let w = Rc::downgrade(&pane);
         view.connect_activate(move |_, pos| with(&w, |p| {
+            // A double click on a folder was already handled by the first click.
+            let recent = p.last_open.get().map(|t| t.elapsed().as_millis() < 600).unwrap_or(false);
             if let Some(item) = p.item(pos) {
+                if item.is_dir && recent {
+                    return;
+                }
                 p.activate(item);
             }
         }));
@@ -603,6 +650,21 @@ impl FilePane {
         None
     }
 
+    /// Whether (x, y) is on a row's select circle.
+    fn on_row_check(&self, x: f64, y: f64) -> bool {
+        let mut w = self.view.pick(x, y, gtk4::PickFlags::DEFAULT);
+        while let Some(cur) = w {
+            if cur.has_css_class("row-check") {
+                return true;
+            }
+            if cur.css_name() == "row" {
+                return false;
+            }
+            w = cur.parent();
+        }
+        false
+    }
+
     /// Selects the row under the pointer unless it is already part of the selection.
     fn select_under(&self, x: f64, y: f64) -> Option<u32> {
         let pos = self.pos_at(x, y)?;
@@ -706,6 +768,15 @@ impl FilePane {
             let lbl = gtk4::Label::new(Some(part));
             self.path_box.append(&crumb(lbl.upcast(), acc.clone(), i + 1 == parts.len()));
         }
+        // Keep the deepest folder visible: the new width is only known after
+        // layout, so pin the scroll to the end for a few frames.
+        let frames = Cell::new(0);
+        self.crumb_scroll.add_tick_callback(move |sc, _| {
+            let a = sc.hadjustment();
+            a.set_value(a.upper() - a.page_size());
+            frames.set(frames.get() + 1);
+            if frames.get() < 4 { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
+        });
     }
 
     // ------------------------------------------------------- interaction
@@ -948,6 +1019,16 @@ fn with(w: &Weak<FilePane>, f: impl FnOnce(&Rc<FilePane>)) {
     if let Some(p) = w.upgrade() {
         f(&p);
     }
+}
+
+/// Event position in the controller's widget coordinates.
+fn event_point(ctrl: &gtk4::EventControllerLegacy, event: &gtk4::gdk::Event) -> Option<(f64, f64)> {
+    let widget = ctrl.widget()?;
+    let native = widget.native()?;
+    let (ex, ey) = event.position()?;
+    let (tx, ty) = native.surface_transform();
+    let pt = native.upcast_ref::<gtk4::Widget>().compute_point(&widget, &gtk4::graphene::Point::new((ex - tx) as f32, (ey - ty) as f32))?;
+    Some((pt.x() as f64, pt.y() as f64))
 }
 
 fn find_menubutton(w: &gtk4::Widget) -> Option<gtk4::MenuButton> {

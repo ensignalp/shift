@@ -147,18 +147,108 @@ impl Toaster {
     }
 }
 
-/// Yes/no confirmation using GTK's AlertDialog (themed by the desktop).
-pub fn confirm<F: Fn() + 'static>(parent: &impl IsA<gtk4::Window>, heading: &str, body: &str, accept: &str, on_accept: F) {
-    let dialog = gtk4::AlertDialog::builder()
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tone {
+    Danger,
+    Error,
+}
+
+/// Shift-styled modal message: icon tile, title, text and a button row.
+/// `buttons` are (label, css class); `on_choice` gets the clicked index.
+/// Escape / closing the window counts as `cancel`.
+pub fn message<F: Fn(usize) + 'static>(
+    parent: &impl IsA<gtk4::Window>,
+    tone: Tone,
+    title: &str,
+    body: &str,
+    buttons: &[(&str, &str)],
+    default: usize,
+    cancel: Option<usize>,
+    on_choice: F,
+) {
+    let win = gtk4::Window::builder()
         .modal(true)
-        .message(heading)
-        .detail(body)
-        .buttons(["Vazgeç", accept])
-        .cancel_button(0)
-        .default_button(1)
+        .transient_for(parent)
+        .resizable(false)
+        .default_width(400)
+        .css_classes(["shift-dialog", "message-dialog"])
         .build();
-    dialog.choose(Some(parent), gio::Cancellable::NONE, move |res| {
-        if res == Ok(1) {
+    // No title bar: the card is the whole window.
+    win.set_decorated(false);
+
+    let body_box = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Vertical)
+        .spacing(14)
+        .css_classes(["dialog-body", "message-body"])
+        .build();
+    let head = gtk4::Box::new(gtk4::Orientation::Horizontal, 14);
+    let tile = gtk4::Box::builder().css_classes(["message-icon", if tone == Tone::Danger { "danger" } else { "error" }]).valign(gtk4::Align::Start).build();
+    let img = gtk4::Image::from_icon_name(icons::pick(if tone == Tone::Danger { icons::DELETE } else { icons::WARNING }));
+    img.set_hexpand(true);
+    img.set_halign(gtk4::Align::Center);
+    tile.append(&img);
+    head.append(&tile);
+    let text = gtk4::Box::new(gtk4::Orientation::Vertical, 6);
+    text.set_hexpand(true);
+    text.append(&gtk4::Label::builder().label(title).xalign(0.0).wrap(true).css_classes(["message-title"]).build());
+    text.append(&gtk4::Label::builder().label(body).xalign(0.0).wrap(true).selectable(true).max_width_chars(48).css_classes(["message-text"]).build());
+    head.append(&text);
+    body_box.append(&head);
+
+    let row = gtk4::Box::builder().orientation(gtk4::Orientation::Horizontal).spacing(8).halign(gtk4::Align::End).margin_top(4).build();
+    let on_choice = Rc::new(on_choice);
+    let done = Rc::new(std::cell::Cell::new(false));
+    let mut default_btn = None;
+    for (i, (label, class)) in buttons.iter().enumerate() {
+        let b = gtk4::Button::builder().label(*label).css_classes([*class]).build();
+        let (w, cb, d) = (win.clone(), Rc::clone(&on_choice), Rc::clone(&done));
+        b.connect_clicked(move |_| {
+            d.set(true);
+            w.close();
+            cb(i);
+        });
+        if i == default {
+            default_btn = Some(b.clone());
+        }
+        row.append(&b);
+    }
+    body_box.append(&row);
+    win.set_child(Some(&body_box));
+    if let Some(b) = &default_btn {
+        win.set_default_widget(Some(b));
+    }
+
+    let keys = gtk4::EventControllerKey::new();
+    let w = win.clone();
+    keys.connect_key_pressed(move |_, key, _, _| {
+        if key == gtk4::gdk::Key::Escape {
+            w.close();
+            glib::Propagation::Stop
+        } else {
+            glib::Propagation::Proceed
+        }
+    });
+    win.add_controller(keys);
+    let (cb, d) = (Rc::clone(&on_choice), Rc::clone(&done));
+    win.connect_close_request(move |_| {
+        if !d.get() {
+            d.set(true);
+            if let Some(c) = cancel {
+                cb(c);
+            }
+        }
+        glib::Propagation::Proceed
+    });
+    win.present();
+    if let Some(b) = default_btn {
+        b.grab_focus();
+    }
+}
+
+/// Destructive confirmation (delete).
+pub fn confirm<F: Fn() + 'static>(parent: &impl IsA<gtk4::Window>, heading: &str, body: &str, accept: &str, on_accept: F) {
+    message(parent, Tone::Danger, heading, body, &[("Vazgeç", "soft"), (accept, "danger-solid")], 0, Some(0), move |i| {
+        if i == 1 {
             on_accept();
         }
     });
@@ -166,16 +256,9 @@ pub fn confirm<F: Fn() + 'static>(parent: &impl IsA<gtk4::Window>, heading: &str
 
 /// Error message with a "copy" action.
 pub fn error<F: Fn() + 'static>(parent: &impl IsA<gtk4::Window>, body: &str, on_copy: F) {
-    let dialog = gtk4::AlertDialog::builder()
-        .modal(true)
-        .message("Hata")
-        .detail(body)
-        .buttons(["Kopyala", "Tamam"])
-        .cancel_button(1)
-        .default_button(1)
-        .build();
-    dialog.choose(Some(parent), gio::Cancellable::NONE, move |res| {
-        if res == Ok(0) {
+    let title = if body.contains("Bağlantı") || body.contains("bağlan") { "Bağlantı sorunu" } else { "İşlem tamamlanamadı" };
+    message(parent, Tone::Error, title, body, &[("Kopyala", "soft"), ("Tamam", "accent")], 1, Some(1), move |i| {
+        if i == 0 {
             on_copy();
         }
     });

@@ -96,36 +96,55 @@ pub fn present(parent: &gtk4::ApplicationWindow, csd: bool, apply: Rc<dyn Fn()>)
     });
     row(&g, "Görünüm", Some("\"Sistem\" masaüstünün açık/koyu ayarını izler."), &seg);
 
-    let swatches = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    // Rounded-square swatches; the chosen one lifts, shows a check and grows
+    // an underline in its colour. The colour name is shown next to them.
+    let swatches = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    let accent_name = gtk4::Label::builder().css_classes(["caption", "dim", "swatch-name"]).width_chars(9).xalign(1.0).build();
     let mut first: Option<gtk4::ToggleButton> = None;
-    let mut all = vec![("system", "Masaüstü vurgu rengi")];
+    let mut all = vec![("system", "Masaüstü")];
     all.extend(theme::ACCENTS.iter().map(|(id, _, label)| (*id, *label)));
     for (id, label) in all {
+        let cell = gtk4::Box::builder().orientation(gtk4::Orientation::Vertical).spacing(5).css_classes(["swatch-cell"]).build();
         let b = gtk4::ToggleButton::builder()
             .css_classes(["swatch", &format!("swatch-{}", id)])
             .tooltip_text(label)
-            .valign(gtk4::Align::Center)
             .build();
-        if id == "system" {
-            b.set_icon_name(icons::pick(icons::COMPUTER));
-        }
+        let img = gtk4::Image::from_icon_name(icons::pick(if id == "system" { icons::COMPUTER } else { icons::CHECK }));
+        img.add_css_class(if id == "system" { "swatch-system-icon" } else { "swatch-check" });
+        b.set_child(Some(&img));
+        let line = gtk4::Box::builder().css_classes(["swatch-line", &format!("swatch-line-{}", id)]).build();
+        cell.append(&b);
+        cell.append(&line);
         if let Some(f) = &first {
             b.set_group(Some(f));
         } else {
             first = Some(b.clone());
         }
-        b.set_active(s.accent == id);
+        let selected = s.accent == id;
+        if selected {
+            cell.add_css_class("selected");
+            accent_name.set_label(label);
+        }
+        b.set_active(selected);
         let apply = Rc::clone(&apply);
-        let id = id.to_string();
+        let (id, label, name_lbl) = (id.to_string(), label.to_string(), accent_name.clone());
         b.connect_toggled(move |b| {
+            let Some(cell) = b.parent() else { return };
             if b.is_active() {
+                cell.add_css_class("selected");
+                name_lbl.set_label(&label);
                 settings::update(|s| s.accent = id.clone());
                 apply();
+            } else {
+                cell.remove_css_class("selected");
             }
         });
-        swatches.append(&b);
+        swatches.append(&cell);
     }
-    row(&g, "Vurgu rengi", Some("İlki masaüstünün rengini kullanır (GNOME 47+, KDE Plasma 6)."), &swatches);
+    let accent_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 12);
+    accent_box.append(&accent_name);
+    accent_box.append(&swatches);
+    row(&g, "Vurgu rengi", Some("İlki masaüstünün rengini kullanır (GNOME 47+, KDE Plasma 6)."), &accent_box);
     p.append(&g.root);
 
     let g = group("PENCERE");
