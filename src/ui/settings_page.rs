@@ -10,6 +10,7 @@ use crate::ui::{icons, theme, widgets};
 
 const THEME_MODES: [(&str, &str); 3] = [("system", "Sistem"), ("light", "Açık"), ("dark", "Koyu")];
 const RADII: [(u32, &str); 5] = [(0, "Yok"), (12, "12"), (15, "15"), (18, "18"), (20, "20")];
+const CARD_RADII: [(u32, &str); 5] = [(6, "6"), (10, "10"), (12, "12"), (15, "15"), (18, "18")];
 const DENSITIES: [(&str, &str); 2] = [("comfortable", "Rahat"), ("compact", "Sıkı")];
 const TITLEBARS: [(&str, &str); 3] = [("auto", "Otomatik"), ("app", "Uygulama"), ("desktop", "Masaüstü")];
 
@@ -153,7 +154,13 @@ pub fn present(parent: &gtk4::ApplicationWindow, csd: bool, apply: Rc<dyn Fn()>)
         settings::update(|s| s.window_radius = RADII[i].0);
         ap();
     });
-    row(&g, "Köşe yuvarlaklığı (px)", Some("15 px GNOME uygulamalarıyla aynıdır. Yalnızca başlık çubuğunu Shift çizdiğinde geçerlidir."), &seg);
+    row(&g, "Pencere köşesi (px)", Some("15 px GNOME uygulamalarıyla aynıdır. Yalnızca başlık çubuğunu Shift çizdiğinde geçerlidir."), &seg);
+    let ap = Rc::clone(&apply);
+    let seg = widgets::segmented(&CARD_RADII.map(|r| r.1), CARD_RADII.iter().position(|r| r.0 == s.card_radius).unwrap_or(3), move |i| {
+        settings::update(|s| s.card_radius = CARD_RADII[i].0);
+        ap();
+    });
+    row(&g, "Kart köşesi (px)", Some("Kenar çubuğu, dosya panelleri ve alt panel. Pencere köşesinden 3 px küçük seçmek köşeleri iç içe hizalar."), &seg);
     let ap = Rc::clone(&apply);
     let seg = widgets::segmented(&DENSITIES.map(|d| d.1), DENSITIES.iter().position(|d| d.0 == s.density).unwrap_or(0), move |i| {
         settings::update(|s| s.density = DENSITIES[i].0.into());

@@ -14,6 +14,8 @@ pub struct AppSettings {
     pub accent: String,
     /// Window corner radius in px when Shift draws its own title bar.
     pub window_radius: u32,
+    /// Corner radius of the floating cards (sidebar, panes, panel).
+    pub card_radius: u32,
     /// "comfortable" | "compact"
     pub density: String,
     /// "auto" | "app" | "desktop": who draws the title bar (applies on restart).
@@ -45,6 +47,7 @@ impl Default for AppSettings {
         Self {
             accent: "system".into(),
             window_radius: 18,
+            card_radius: 15,
             density: "comfortable".into(),
             titlebar: "auto".into(),
             local_start_dir: String::new(),

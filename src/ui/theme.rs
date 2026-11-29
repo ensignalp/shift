@@ -83,12 +83,13 @@ pub const ACCENTS: [(&str, &str, &str); 7] = [
 pub struct Style {
     pub accent: String,
     pub radius: u32,
+    pub card_radius: u32,
     pub compact: bool,
 }
 
 impl Default for Style {
     fn default() -> Self {
-        Self { accent: "system".into(), radius: 18, compact: false }
+        Self { accent: "system".into(), radius: 18, card_radius: 15, compact: false }
     }
 }
 
@@ -121,12 +122,11 @@ window.shift.csd.maximized, window.shift.csd.fullscreen, window.shift.csd.tiled,
 window.shift.csd.maximized > headerbar, window.shift.csd.tiled > headerbar, window.shift.csd.tiled-top > headerbar, window.shift.csd.tiled-left > headerbar, window.shift.csd.tiled-right > headerbar, window.shift.csd.fullscreen > headerbar {{ border-radius: 0; }}\n\
 window.shift.csd.maximized .window-content, window.shift.csd.tiled .window-content, window.shift.csd.tiled-top .window-content, window.shift.csd.tiled-left .window-content, window.shift.csd.tiled-right .window-content, window.shift.csd.tiled-bottom .window-content, window.shift.csd.fullscreen .window-content {{ border-radius: 0; }}\n"
     );
-    // Floating cards sit 2px inside the window, so their radius is the
-    // window radius minus that gap (concentric corners).
-    let inner = if r == 0 { 10 } else { r.saturating_sub(2).max(6) };
+    // Floating cards have their own radius (Settings → Kart köşesi).
+    let inner = style.card_radius;
     let radius = radius + &format!(
         ".sidebar, .bottom-panel, .files-header, .pane {{ border-radius: {inner}px; }}\n\
-paned.split > separator {{ min-width: 2px; min-height: 2px; }}\n"
+paned.split > separator {{ min-width: 3px; min-height: 3px; }}\n"
     );
     let density = if style.compact { COMPACT } else { "" };
     defs + RULES + &swatches + &radius + density
@@ -391,7 +391,7 @@ scrolledwindow.breadcrumb { min-height: 32px; margin: 0 4px; }
 .breadcrumb button.crumb { padding: 2px 6px; min-height: 26px; font-weight: 500; color: @shift_sub; }
 .breadcrumb button.crumb.current { color: @shift_text; font-weight: 700; }
 button.transfer-btn { padding: 4px 12px; }
-paned.split > separator { min-width: 2px; background: none; background-image: none; box-shadow: none; border: none; }
+paned.split > separator { min-width: 3px; background: none; background-image: none; box-shadow: none; border: none; }
 .drag-chip {
     background-color: @shift_accent;
     color: white;

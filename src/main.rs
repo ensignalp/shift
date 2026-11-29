@@ -23,7 +23,7 @@ use ui::transfers::{TransferState, TransfersPage};
 
 const APP_ID: &str = "com.ensignsoft.Shift";
 /// Gap between floating cards and around them (px).
-const GAP: i32 = 2;
+const GAP: i32 = 3;
 
 /// Messages from worker threads to the UI thread.
 pub enum AppEvent {
@@ -219,7 +219,7 @@ fn main() -> glib::ExitCode {
 
 fn style_from_settings() -> Style {
     let s = settings::get();
-    Style { accent: s.accent, radius: s.window_radius, compact: s.density == "compact" }
+    Style { accent: s.accent, radius: s.window_radius, card_radius: s.card_radius, compact: s.density == "compact" }
 }
 
 fn with_theme(f: impl FnOnce(&Theme)) {
