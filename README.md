@@ -24,11 +24,11 @@
 - **Sunucular** — kayıtlı sunucular kart ızgarasında; karta tıklayınca bağlanır. Protokole göre renkli simge (SFTP mavi, FTP turuncu, FTPS yeşil).
 - **Hızlı bağlantı** — üstteki çubuğa `sftp://root@192.168.1.10:22/var/www` gibi bir adres yazıp Enter. Protokol, kullanıcı, port ve başlangıç dizini adresten okunur; parola sorulur, istenirse sunucu kaydedilir.
 - **Sunucu düzenleyici** — sağdan kayarak açılan yüzen panel: etiket, adres, protokol, port, kullanıcı, parola, SSH anahtarı (veya `ssh-agent`) ve "Gelişmiş" bölümünde varsayılan dizinler, gizli dosya tercihi, FTP pasif/aktif modu, çakışma politikası (üzerine yaz/atla/yeniden adlandır) ve FTPS TLS sertifika seçeneği.
-- **Dosyalar (iki panel)** — solda **Yerel** (bilgisayarınız), sağda **Uzak** (sunucu). Dosya ve klasörleri paneller arasında **sürükleyip bırakarak** yükleyin/indirin; bir klasör satırının üstüne bırakılırsa o klasöre aktarılır. Dosya yöneticisinden sürüklenen dosyalar da uzak panele bırakılabilir. Klasörlere **tek tıkla** girilir, dosyalar tek tıkla seçilir ve çift tıkla açılır. Ctrl+tık veya satır başındaki daire, diğer seçimleri koruyarak satır ekler/çıkarır (click-to-select); boş alandan sürükleyerek kutu ile çoklu seçim yapılır, Ctrl/Shift+tık ve Ctrl+A da çalışır. Her panelde geri/ileri/üst, tıklanabilir yol çubuğu, arama (`Ctrl+F`), yenileme (`F5`), çoklu seçim, gizli dosyalar, yeni klasör, yeniden adlandırma (`F2`), silme (`Delete`) ve sağ tık menüsü var. Klasörler içerikleriyle birlikte aktarılır. Yerelde silinenler çöp kutusuna gider.
-- **Kopmayan bağlantı** — boşta kalan bağlantı 25 saniyede bir `NOOP` ile canlı tutulur; sunucu yine de kapatırsa (ör. Pure-FTPd'nin 60 sn sınırı) bir sonraki işlemde kayıtlı profille otomatik yeniden bağlanılır.
+- **Dosyalar (iki panel)** — solda **Yerel**, sağda **Uzak**. Satırları paneller arasında **sürükleyip bırakarak** yükleyin/indirin; bir klasör satırına bırakılırsa o klasöre gider (hedef, sürüklerken "Yükle → /yol" ipucuyla gösterilir). Dosya yöneticisinden uzak panele de bırakılabilir. Klasörlere tek tıkla girilir (Ayarlar'dan çift tıka çevrilebilir), dosyalar tıkla seçilir, çift tıkla açılır. Çoklu seçim için araç çubuğundaki **Seç** düğmesi (satırlarda seçim daireleri ve üstte "N seçili · Tümü · Yükle · Sil · Bitti" çubuğu, Esc ile çıkış) veya Ctrl/Shift+tık; boş alandan sürükleyerek kutu seçimi. Geri/ileri/üst, yol çubuğu, arama (`Ctrl+F`), yenileme (`F5`), yeniden adlandırma (`F2`), silme (`Delete`), sağ tık menüsü. Klasörler içerikleriyle aktarılır; yerelde silinenler çöp kutusuna gider.
+- **Kopmayan bağlantı** — boşta kalan bağlantı ayarlanabilir aralıkla (varsayılan 25 sn) `NOOP` ile canlı tutulur, bağlantı ve okuma işlemlerinde zaman aşımı vardır; sunucu yine de kapatırsa (ör. Pure-FTPd'nin 60 sn sınırı) bir sonraki işlemde kayıtlı profille otomatik yeniden bağlanılır.
 - **Alt panel** — **Günlük** (renkli komut/yanıt kaydı) ve **Aktarımlar** (canlı ilerleme, hız, iptal) sekmeleri. Kenarından sürüklenerek yüksekliği ayarlanır, `Ctrl+J` veya etkin sekmeye tıklayınca kapanır; kapalıyken son günlük satırı durum çubuğu gibi görünür.
-- **Ayarlar** (`Ctrl+,`, modal pencere; Görünüm / Dosyalar / Aktarımlar / Hakkında sekmeleri) — tema, vurgu rengi (masaüstü veya 7 hazır renk), pencere köşe yarıçapı (köşeli/12/15 GNOME/18/20 px), yoğunluk (rahat/sıkı), başlık çubuğu stili, yerel başlangıç klasörü, yerel gizli dosyalar, silmeden önce sorma, aktarım bildirimi ve bitenleri otomatik temizleme. Pencere boyutu, panel yüksekliği ve iki panelin oranı hatırlanır.
-- **Tasarım** — yüzen kenar çubuğu ve alt panel, segmentli seçiciler, modern anahtarlar, yumuşak odak halkaları; sayfa geçişleri, panel/menü/bildirim açılışları ve kart hover'larında animasyon.
+- **Ayarlar** (`Ctrl+,`, modal pencere) — **Görünüm** (tema, vurgu rengi, pencere köşesi ve kart köşesi ayrı, yoğunluk, başlık çubuğu, renkli/sade dosya simgeleri, kenar çubuğu ve alt panel), **Davranış** (tek/çift tıkla klasör açma, klasörler önce, tarih biçimi, yerel gizli dosyalar, başlangıç klasörü, silmeden önce sorma, açılışta son sunucuya bağlanma), **Aktarımlar** (hız sınırı, yeni sunucularda çakışma politikası, bildirimler), **FTP** (bağlantı zaman aşımı, canlı tutma aralığı, pasif mod ve FTPS doğrulama varsayılanları), **SFTP** (varsayılan SSH anahtarı, ssh-agent, canlı tutma, yüklenen dosya izinleri) ve **Hakkında** (sürüm, sistem bilgisi, kopyalanabilir hata raporu bilgisi, lisanslar).
+- **Tasarım** — yüzen kartlar (kenar çubuğu `Ctrl+B` ile gizlenebilir, alt panel `Ctrl+J`), kartlar arası 3 px boşluk, segmentli seçiciler, Uiverse tabanlı anahtarlar, ince odak halkaları; sayfa, panel, menü ve bildirimlerde animasyon.
 - **Görünüm** — açık/koyu mod masaüstünü izler, vurgu rengi masaüstünden gelir (GNOME 47+, KDE Plasma 6) veya Ayarlar'dan seçilir, yazı tipi sistemin yazı tipidir.
 - **Masaüstüne uyum** — GNOME ailesinde başlık çubuğu uygulamanın içindedir; KDE, XFCE, MATE, Cinnamon gibi ortamlarda pencere başlığını ve düğmelerini masaüstü çizer (kendi düzeni ve temasıyla).
 
@@ -160,8 +160,9 @@ Arayüzü masaüstü olmadan kontrol etmek için ortam değişkenleri:
 | `SHIFT_DEBUG_UPLOAD=/yerel/yol` | Bağlanınca bu dosya/klasörü uzak dizine yükle (sürükle-bırakla aynı yol) |
 | `SHIFT_DEBUG_DOWNLOAD=ad` | Bağlanınca uzak dizindeki bu öğeyi yerel klasöre indir |
 | `SHIFT_DEBUG_MENU=local\|remote\|local-more\|remote-more` | Bağlanınca sağ tık veya "Diğer" menüsünü aç (snapshot `<yol>.menu0.png` olarak kaydeder) |
-| `SHIFT_SETTINGS_TAB=files` | Ayarlar penceresini bu sekmede aç |
-| `SHIFT_DEBUG=1` | CSS ayrıştırma hatalarını yaz |
+| `SHIFT_SETTINGS_TAB=behaviour` | Ayarlar penceresini bu sekmede aç (`appearance`, `behaviour`, `transfers`, `ftp`, `sftp`, `about`) |
+| `SHIFT_DEBUG=1` | CSS ayrıştırma hatalarını ve sürükle-bırak olaylarını yaz |
+| `SHIFT_DEBUG_DELAY_MS=12000` | `SHIFT_DEBUG_UPLOAD`'u bağlandıktan bu kadar sonra başlat |
 
 `SHIFT_SNAPSHOT` verildiğinde uygulama ayrı bir süreç olarak açılır, çalışan Shift'e devretmez.
 
@@ -174,6 +175,7 @@ Test: `cargo test`
 - Parolalar `servers.json` içinde (`0600` izinleriyle) düz metin olarak saklanıyor (sistem anahtarlığı henüz kullanılmıyor).
 - Aktarımlar tek oturum bağlantısı üzerinden sırayla yapılıyor; uzun bir aktarım sürerken uzak panelde gezinme aktarım bitince yanıt verir.
 - Uzak panelden masaüstündeki dosya yöneticisine sürükleyip bırakma yok (yerel panele bırakın).
+- Shift yalnızca dosya aktarımı yapar; SSH terminali yoktur (SFTP, SSH bağlantısını yalnızca dosya aktarımı için kullanır).
 - Pencere köşe yarıçapı yalnızca başlık çubuğunu Shift çizdiğinde uygulanır.
 - Arayüz yalnızca Türkçe.
 
