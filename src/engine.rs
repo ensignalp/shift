@@ -150,6 +150,9 @@ impl BackendEngine {
                 let mut ftp = FtpStream::connect(&addr).map_err(|e| format!("FTP Bağlantı Hatası: {}", e))?;
                 ftp.login(profile.user.as_str(), pass).map_err(|e| format!("FTP Giriş Başarısız: {}", e))?;
                 ftp.set_mode(ftp_mode);
+                // Servers default to ASCII (TYPE A), which rewrites line endings
+                // and corrupts binary files.
+                ftp.transfer_type(suppaftp::types::FileType::Binary).map_err(|e| format!("FTP ikili moda geçilemedi: {}", e))?;
                 Ok(ClientConnection::Ftp(ftp))
             }
             Protocol::Ftps => {
@@ -173,6 +176,7 @@ impl BackendEngine {
                     })?;
                 ftps.login(profile.user.as_str(), pass).map_err(|e| format!("FTPS Giriş Başarısız: {}", e))?;
                 ftps.set_mode(ftp_mode);
+                ftps.transfer_type(suppaftp::types::FileType::Binary).map_err(|e| format!("FTPS ikili moda geçilemedi: {}", e))?;
                 Ok(ClientConnection::Ftps(ftps))
             }
             Protocol::Sftp => {

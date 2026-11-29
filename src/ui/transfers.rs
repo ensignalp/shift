@@ -1,4 +1,4 @@
-//! "Aktarımlar" page: uploads/downloads of this session and their state.
+//! "Aktarımlar" tab of the bottom panel: uploads/downloads of this session.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -32,6 +32,8 @@ struct Row {
 
 pub struct TransfersPage {
     pub container: gtk4::Box,
+    pub actions: gtk4::Box,
+    pub auto_clear: std::cell::Cell<bool>,
     list: gtk4::ListBox,
     stack: gtk4::Stack,
     rows: RefCell<HashMap<u64, Row>>,
@@ -74,36 +76,31 @@ fn format_speed(bps: f64) -> String {
 
 impl TransfersPage {
     pub fn new() -> Self {
-        let container = gtk4::Box::builder()
-            .orientation(gtk4::Orientation::Vertical)
-            .spacing(16)
-            .margin_top(24).margin_bottom(16).margin_start(28).margin_end(28)
-            .build();
-        let header = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
-        header.append(&gtk4::Label::builder().label("Aktarımlar").css_classes(["page-title"]).hexpand(true).xalign(0.0).build());
-        let btn_clear = gtk4::Button::builder().label("Bitenleri temizle").css_classes(["soft"]).build();
-        header.append(&btn_clear);
-        container.append(&header);
+        let actions = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
+        let btn_clear = gtk4::Button::builder().label("Bitenleri temizle").css_classes(["flat", "small-btn"]).build();
+        actions.append(&btn_clear);
+        let container = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
 
         let stack = gtk4::Stack::builder().vexpand(true).build();
-        let list = gtk4::ListBox::builder().selection_mode(gtk4::SelectionMode::None).css_classes(["card"]).valign(gtk4::Align::Start).build();
+        let list = gtk4::ListBox::builder().selection_mode(gtk4::SelectionMode::None).css_classes(["transfer-list"]).valign(gtk4::Align::Start).build();
         list.set_overflow(gtk4::Overflow::Hidden);
         let scroll = gtk4::ScrolledWindow::builder().hscrollbar_policy(gtk4::PolicyType::Never).child(&list).build();
         stack.add_named(&scroll, Some("list"));
 
         let empty = gtk4::Box::builder().orientation(gtk4::Orientation::Vertical).spacing(10).valign(gtk4::Align::Center).halign(gtk4::Align::Center).build();
         let icon = gtk4::Image::from_icon_name(icons::pick(icons::TRANSFERS));
-        icon.set_pixel_size(48);
+        icon.set_pixel_size(28);
         icon.add_css_class("dim");
         empty.append(&icon);
-        empty.append(&gtk4::Label::builder().label("Aktarım yok").css_classes(["heading"]).build());
-        empty.append(&gtk4::Label::builder().label("Yüklediğiniz ve indirdiğiniz dosyalar burada görünür.").css_classes(["dim"]).build());
+                empty.append(&gtk4::Label::builder().label("Aktarım yok. Dosyaları paneller arasında sürükleyerek yükleyip indirebilirsiniz.").css_classes(["dim"]).build());
         stack.add_named(&empty, Some("empty"));
         stack.set_visible_child_name("empty");
         container.append(&stack);
 
         let page = Self {
             container,
+            actions,
+            auto_clear: std::cell::Cell::new(false),
             list,
             stack,
             rows: RefCell::new(HashMap::new()),
@@ -260,6 +257,19 @@ impl TransfersPage {
                 }
                 r.state.set_label("Tamamlandı");
                 r.state.add_css_class("text-success");
+                if self.auto_clear.get() {
+                    if let Some(w) = r.state.ancestor(gtk4::ListBoxRow::static_type()) {
+                        let (list, stack) = (self.list.clone(), self.stack.clone());
+                        glib::timeout_add_local_once(std::time::Duration::from_secs(3), move || {
+                            if w.parent().is_some() {
+                                list.remove(&w);
+                            }
+                            if list.first_child().is_none() {
+                                stack.set_visible_child_name("empty");
+                            }
+                        });
+                    }
+                }
             }
             TransferState::Cancelled => {
                 self.active_ids.borrow_mut().remove(&id);

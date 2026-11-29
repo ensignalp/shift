@@ -67,9 +67,35 @@ fn rgb_css((r, g, b): Rgb) -> String {
     format!("rgb({},{},{})", (r * 255.0).round(), (g * 255.0).round(), (b * 255.0).round())
 }
 
-fn css(dark: bool, accent: Option<Rgb>) -> String {
+/// Accent presets offered in Settings: (id, colour, label).
+pub const ACCENTS: [(&str, &str, &str); 7] = [
+    ("blue", "#3b82f6", "Mavi"),
+    ("teal", "#0fa5a0", "Turkuaz"),
+    ("green", "#22a35a", "Yeşil"),
+    ("orange", "#ea7a1a", "Turuncu"),
+    ("red", "#e5484d", "Kırmızı"),
+    ("pink", "#d6409f", "Pembe"),
+    ("violet", "#8b5cf6", "Mor"),
+];
+
+/// Settings-driven style knobs.
+#[derive(Clone, PartialEq)]
+pub struct Style {
+    pub accent: String,
+    pub radius: u32,
+    pub compact: bool,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Self { accent: "system".into(), radius: 18, compact: false }
+    }
+}
+
+fn css(dark: bool, accent: Option<Rgb>, style: &Style) -> String {
     let p = if dark { &DARK } else { &LIGHT };
-    let accent = accent.map(rgb_css).unwrap_or_else(|| p.accent.to_string());
+    let preset = ACCENTS.iter().find(|a| a.0 == style.accent).map(|a| a.1.to_string());
+    let accent = preset.unwrap_or_else(|| accent.map(rgb_css).unwrap_or_else(|| p.accent.to_string()));
     let defs = format!(
         "@define-color shift_bg {};\n@define-color shift_sidebar {};\n@define-color shift_card {};\n\
 @define-color shift_card_hover {};\n@define-color shift_input {};\n@define-color shift_border {};\n\
@@ -81,8 +107,32 @@ fn css(dark: bool, accent: Option<Rgb>) -> String {
         p.bg, p.sidebar, p.card, p.card_hover, p.input, p.border, p.text, p.sub, p.faint,
         p.chip, p.danger, p.success, p.warning, accent
     );
-    defs + RULES
+    let mut swatches = String::new();
+    for (id, colour, _) in ACCENTS {
+        swatches.push_str(&format!("button.swatch.swatch-{id}, button.swatch.swatch-{id}:hover, button.swatch.swatch-{id}:checked {{ background-color: {colour}; }}\n"));
+    }
+    let r = style.radius;
+    // Window corners (client-side decorations only) and the content clip.
+    let radius = format!(
+        "window.shift.csd, .shift-dialog.csd {{ border-radius: {r}px; }}\n\
+window.shift.csd > .titlebar, window.shift.csd > headerbar, .shift-dialog.csd > headerbar {{ border-top-left-radius: {r}px; border-top-right-radius: {r}px; }}\n\
+window.shift.csd .window-content {{ border-bottom-left-radius: {r}px; border-bottom-right-radius: {r}px; }}\n\
+window.shift.csd.maximized, window.shift.csd.fullscreen, window.shift.csd.tiled, window.shift.csd.tiled-top, window.shift.csd.tiled-left, window.shift.csd.tiled-right, window.shift.csd.tiled-bottom {{ border-radius: 0; }}\n\
+window.shift.csd.maximized > headerbar, window.shift.csd.tiled > headerbar, window.shift.csd.tiled-top > headerbar, window.shift.csd.tiled-left > headerbar, window.shift.csd.tiled-right > headerbar, window.shift.csd.fullscreen > headerbar {{ border-radius: 0; }}\n\
+window.shift.csd.maximized .window-content, window.shift.csd.tiled .window-content, window.shift.csd.tiled-top .window-content, window.shift.csd.tiled-left .window-content, window.shift.csd.tiled-right .window-content, window.shift.csd.tiled-bottom .window-content, window.shift.csd.fullscreen .window-content {{ border-radius: 0; }}\n"
+    );
+    let density = if style.compact { COMPACT } else { "" };
+    defs + RULES + &swatches + &radius + density
 }
+
+const COMPACT: &str = r#"
+/* ---- compact density ---- */
+button.nav-item, menubutton.nav-item > button { padding: 5px 10px; }
+.pane-header { padding: 6px 10px; }
+.pane-toolbar { padding: 2px 6px 4px 6px; }
+.pref-row { padding: 8px 14px; min-height: 40px; }
+.transfer-list > row > box { margin-top: 5px; margin-bottom: 5px; }
+"#;
 
 const RULES: &str = r#"
 /* ---- base ---- */
@@ -303,6 +353,93 @@ progressbar.transfer-progress progress {
     background-color: @shift_accent;
     border: none;
 }
+
+/* ---- window content / page chrome ---- */
+.window-content { background-color: @shift_bg; }
+.files-header { padding: 0 2px; }
+.files-header .server-chip {
+    background-color: @shift_card;
+    border: 1px solid @shift_border;
+    border-radius: 999px;
+    padding: 4px 12px 4px 10px;
+}
+
+/* ---- dual pane ---- */
+.pane { border-radius: 16px; }
+.pane.drop-target { border-color: @shift_accent; box-shadow: 0 0 0 3px alpha(@shift_accent, 0.25); }
+.pane-header { padding: 10px 12px 8px 12px; }
+.pane-toolbar { padding: 2px 8px 8px 8px; border-bottom: 1px solid @shift_border; }
+.pane-toolbar button.flat { min-width: 30px; min-height: 30px; padding: 0; }
+.pane-search { padding: 8px; border-bottom: 1px solid @shift_border; }
+.pane-footer { padding: 6px 14px; border-top: 1px solid @shift_border; }
+.host-tile.small { min-width: 32px; min-height: 32px; border-radius: 10px; }
+.host-tile.small image { -gtk-icon-size: 16px; }
+.host-tile.local { background-color: alpha(@shift_success, 0.15); color: @shift_success; }
+scrolledwindow.breadcrumb { min-height: 32px; margin: 0 4px; }
+.breadcrumb button.crumb { padding: 2px 6px; min-height: 26px; font-weight: 500; color: @shift_sub; }
+.breadcrumb button.crumb.current { color: @shift_text; font-weight: 700; }
+button.transfer-btn { padding: 4px 12px; }
+paned.split > separator { min-width: 12px; background: none; background-image: none; box-shadow: none; border: none; }
+.drag-chip {
+    background-color: @shift_accent;
+    color: white;
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-weight: 600;
+}
+button.menu-item { padding: 6px 10px; font-weight: 400; }
+button.menu-item.destructive { color: @shift_danger; }
+
+/* ---- bottom panel (log / transfers) ---- */
+.bottom-panel { background-color: @shift_sidebar; border-top: 1px solid @shift_border; }
+.panel-handle { min-height: 5px; background: none; }
+.panel-handle:hover { background-color: alpha(@shift_accent, 0.35); }
+.panel-bar { padding: 3px 8px; min-height: 32px; }
+button.panel-tab {
+    background: none;
+    border: none;
+    box-shadow: none;
+    border-radius: 8px;
+    padding: 3px 10px;
+    color: @shift_sub;
+    font-weight: 600;
+    font-size: 0.92em;
+}
+button.panel-tab:hover { background-color: @shift_faint; color: @shift_text; }
+button.panel-tab.selected { background-color: alpha(@shift_accent, 0.16); color: @shift_text; }
+.panel-badge {
+    background-color: @shift_accent;
+    color: white;
+    border-radius: 999px;
+    padding: 0 6px;
+    font-size: 0.78em;
+    font-weight: 700;
+}
+.panel-body { border-top: 1px solid @shift_border; }
+.panel-body textview.log-view, .panel-body textview.log-view text { background-color: @shift_sidebar; }
+.transfer-list { background: none; }
+.transfer-list > row { border-bottom: 1px solid alpha(@shift_border, 0.6); }
+button.small-btn { padding: 2px 10px; font-size: 0.9em; }
+
+/* ---- settings ---- */
+.pref-group { padding: 0; }
+.pref-row { padding: 12px 16px; min-height: 48px; border-bottom: 1px solid alpha(@shift_border, 0.7); }
+.pref-row:last-child { border-bottom: none; }
+.pref-title { font-weight: 600; }
+button.swatch, button.swatch:hover, button.swatch:checked {
+    background-image: none;
+}
+button.swatch {
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0;
+    border-radius: 999px;
+    border: 2px solid transparent;
+    box-shadow: inset 0 0 0 1px alpha(black, 0.12);
+}
+button.swatch.swatch-system { background-color: @shift_chip; color: @shift_sub; }
+button.swatch.swatch-system image { -gtk-icon-size: 14px; }
+button.swatch:checked { border-color: @shift_text; }
 "#;
 
 /// Reads the desktop's dark preference and re-renders the stylesheet.
@@ -311,6 +448,7 @@ pub struct Theme {
     settings: gtk4::Settings,
     mode: RefCell<String>,
     accent: Cell<Option<Rgb>>,
+    style: RefCell<Style>,
     system_theme: RefCell<String>,
     system_prefer_dark: bool,
 }
@@ -326,6 +464,11 @@ fn load_mode() -> String {
         .map(|s| s.trim().to_string())
         .filter(|m| matches!(m.as_str(), "system" | "light" | "dark"))
         .unwrap_or_else(|| "system".into())
+}
+
+/// Light/dark choice as saved on disk (system|light|dark).
+pub fn current_mode() -> String {
+    load_mode()
 }
 
 fn save_mode(mode: &str) {
@@ -355,6 +498,7 @@ impl Theme {
             settings: settings.clone(),
             mode: RefCell::new(load_mode()),
             accent: Cell::new(None),
+            style: RefCell::new(Style::default()),
             system_theme: RefCell::new(system_theme),
             system_prefer_dark: settings.is_gtk_application_prefer_dark_theme(),
         });
@@ -400,14 +544,17 @@ impl Theme {
         }
     }
 
-    pub fn mode(&self) -> String {
-        self.mode.borrow().clone()
-    }
-
     pub fn set_mode(&self, mode: &str) {
         *self.mode.borrow_mut() = mode.to_string();
         save_mode(mode);
         self.reload();
+    }
+
+    pub fn set_style(&self, style: Style) {
+        if *self.style.borrow() != style {
+            *self.style.borrow_mut() = style;
+            self.reload();
+        }
     }
 
     fn reload(&self) {
@@ -419,6 +566,6 @@ impl Theme {
             self.settings.set_gtk_theme_name(Some("Adwaita"));
         }
         self.settings.set_gtk_application_prefer_dark_theme(dark);
-        self.provider.load_from_string(&css(dark, self.accent.get()));
+        self.provider.load_from_string(&css(dark, self.accent.get(), &self.style.borrow()));
     }
 }

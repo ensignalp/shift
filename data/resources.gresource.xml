@@ -37,5 +37,15 @@
     <file alias="icons/scalable/actions/shift-transfers-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-transfers-symbolic.svg</file>
     <file alias="icons/scalable/actions/shift-up-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-up-symbolic.svg</file>
     <file alias="icons/scalable/actions/shift-upload-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-upload-symbolic.svg</file>
+    <file alias="icons/scalable/actions/shift-computer-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-computer-symbolic.svg</file>
+    <file alias="icons/scalable/actions/shift-home-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-home-symbolic.svg</file>
+    <file alias="icons/scalable/actions/shift-search-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-search-symbolic.svg</file>
+    <file alias="icons/scalable/actions/shift-collapse-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-collapse-symbolic.svg</file>
+    <file alias="icons/scalable/actions/shift-expand-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-expand-symbolic.svg</file>
+    <file alias="icons/scalable/actions/shift-more-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-more-symbolic.svg</file>
+    <file alias="icons/scalable/actions/shift-send-right-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-send-right-symbolic.svg</file>
+    <file alias="icons/scalable/actions/shift-send-left-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-send-left-symbolic.svg</file>
+    <file alias="icons/scalable/actions/shift-sliders-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-sliders-symbolic.svg</file>
+    <file alias="icons/scalable/actions/shift-open-external-symbolic.svg" preprocess="xml-stripblanks">icons/shift/scalable/actions/shift-open-external-symbolic.svg</file>
   </gresource>
 </gresources>

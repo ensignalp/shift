@@ -19,16 +19,30 @@ pub const DOWNLOAD: &[&str] = &["shift-download-symbolic", "folder-download-symb
 pub const TRANSFERS: &[&str] = &["shift-transfers-symbolic", "folder-download-symbolic"];
 pub const RENAME: &[&str] = &["shift-rename-symbolic", "document-edit-symbolic"];
 pub const DELETE: &[&str] = &["shift-delete-symbolic", "user-trash-symbolic"];
+#[allow(dead_code)]
 pub const SHOW_HIDDEN: &[&str] = &["shift-show-hidden-symbolic", "view-reveal-symbolic"];
+#[allow(dead_code)]
 pub const HIDE_HIDDEN: &[&str] = &["shift-hide-hidden-symbolic", "view-conceal-symbolic"];
 pub const COPY: &[&str] = &["shift-copy-symbolic", "edit-copy-symbolic"];
 pub const CLEAR: &[&str] = &["shift-clear-symbolic", "edit-clear-all-symbolic"];
 pub const TERMINAL: &[&str] = &["shift-terminal-symbolic", "utilities-terminal-symbolic"];
 pub const SEPARATOR: &[&str] = &["shift-separator-symbolic", "pan-end-symbolic"];
 pub const ADD: &[&str] = &["shift-add-symbolic", "list-add-symbolic"];
+#[allow(dead_code)]
 pub const SETTINGS: &[&str] = &["shift-settings-symbolic", "emblem-system-symbolic"];
 pub const CLOSE: &[&str] = &["shift-close-symbolic", "window-close-symbolic"];
 pub const QUICK: &[&str] = &["shift-quick-symbolic", "network-server-symbolic"];
+
+pub const COMPUTER: &[&str] = &["shift-computer-symbolic", "computer-symbolic"];
+pub const HOME: &[&str] = &["shift-home-symbolic", "user-home-symbolic"];
+pub const SEARCH: &[&str] = &["shift-search-symbolic", "system-search-symbolic"];
+pub const COLLAPSE: &[&str] = &["shift-collapse-symbolic", "pan-down-symbolic"];
+pub const EXPAND: &[&str] = &["shift-expand-symbolic", "pan-up-symbolic"];
+pub const MORE: &[&str] = &["shift-more-symbolic", "view-more-symbolic"];
+pub const SEND_RIGHT: &[&str] = &["shift-send-right-symbolic", "go-next-symbolic"];
+pub const SEND_LEFT: &[&str] = &["shift-send-left-symbolic", "go-previous-symbolic"];
+pub const SLIDERS: &[&str] = &["shift-sliders-symbolic", "preferences-system-symbolic"];
+pub const OPEN_EXTERNAL: &[&str] = &["shift-open-external-symbolic", "document-open-symbolic"];
 
 /// First candidate present in the icon theme (bundled icons included).
 pub fn pick(candidates: &[&'static str]) -> &'static str {

@@ -13,19 +13,21 @@
   <img src="docs/screenshots/sunucular.png" width="720" alt="Sunucular sayfası: hızlı bağlantı çubuğu ve sunucu kartları">
 </p>
 
-| Dosyalar | Sunucu düzenleme (açık tema) |
+| Dosyalar: yerel ve uzak panel, altta günlük | Ayarlar |
 | --- | --- |
-| <img src="docs/screenshots/dosyalar.png" width="420" alt="Dosyalar sayfası: bağlı sunucu, yol çubuğu ve dosya tablosu"> | <img src="docs/screenshots/duzenle-acik.png" width="420" alt="Açık temada sağdan açılan sunucu düzenleme paneli"> |
+| <img src="docs/screenshots/dosyalar.png" width="420" alt="Dosyalar sayfası: solda yerel, sağda uzak panel, altta günlük paneli"> | <img src="docs/screenshots/ayarlar.png" width="420" alt="Ayarlar sayfası: tema, vurgu rengi, pencere köşeleri"> |
+
+<p align="center"><img src="docs/screenshots/duzenle-acik.png" width="420" alt="Açık temada sağdan açılan sunucu düzenleme paneli"></p>
 
 ## Özellikler
 
 - **Sunucular** — kayıtlı sunucular kart ızgarasında; karta tıklayınca bağlanır. Protokole göre renkli simge (SFTP mavi, FTP turuncu, FTPS yeşil).
 - **Hızlı bağlantı** — üstteki çubuğa `sftp://root@192.168.1.10:22/var/www` gibi bir adres yazıp Enter. Protokol, kullanıcı, port ve başlangıç dizini adresten okunur; parola sorulur, istenirse sunucu kaydedilir.
 - **Sunucu düzenleyici** — sağdan açılan panel: etiket, adres, protokol, port, kullanıcı, parola, SSH anahtarı (veya `ssh-agent`) ve "Gelişmiş" bölümünde varsayılan dizinler, gizli dosya tercihi, FTP pasif/aktif modu, çakışma politikası (üzerine yaz/atla/yeniden adlandır) ve FTPS TLS sertifika seçeneği.
-- **Dosyalar** — geri/ileri/üst dizin, tıklanabilir yol çubuğu, arama (`Ctrl+F`), yenileme (`F5`/`Ctrl+R`), gizli dosyaları göster/gizle, dosya yükleme, yeni klasör, sağ tık menüsü (aç, indir, yeniden adlandır, sil, yenile).
-- **Aktarımlar** — oturumdaki yükleme ve indirmeler; canlı ilerleme çubuğu, aktarılan/toplam boyut, hız ve iptal düğmesi.
-- **Günlük** — sunucuyla konuşulan komut ve yanıtlar, saat damgalı; kopyala ve temizle.
-- **Görünüm** — açık/koyu mod masaüstünü izler (Ayarlar → Görünüm ile sabitlenebilir), vurgu rengi masaüstünden gelir (GNOME 47+, KDE Plasma 6), yazı tipi sistemin yazı tipidir.
+- **Dosyalar (iki panel)** — solda **Yerel** (bilgisayarınız), sağda **Uzak** (sunucu). Dosya ve klasörleri paneller arasında **sürükleyip bırakarak** yükleyin/indirin; bir klasör satırının üstüne bırakılırsa o klasöre aktarılır. Dosya yöneticisinden sürüklenen dosyalar da uzak panele bırakılabilir. Her panelde geri/ileri/üst, tıklanabilir yol çubuğu, arama (`Ctrl+F`), yenileme (`F5`), çoklu seçim, gizli dosyalar, yeni klasör, yeniden adlandırma (`F2`), silme (`Delete`) ve sağ tık menüsü var. Klasörler içerikleriyle birlikte aktarılır. Yerelde silinenler çöp kutusuna gider.
+- **Alt panel** — **Günlük** (renkli komut/yanıt kaydı) ve **Aktarımlar** (canlı ilerleme, hız, iptal) sekmeleri. Kenarından sürüklenerek yüksekliği ayarlanır, `Ctrl+J` veya etkin sekmeye tıklayınca kapanır; kapalıyken son günlük satırı durum çubuğu gibi görünür.
+- **Ayarlar** (`Ctrl+,`) — tema, vurgu rengi (masaüstü veya 7 hazır renk), pencere köşe yarıçapı (köşeli/12/15 GNOME/18/20 px), yoğunluk (rahat/sıkı), başlık çubuğu stili, yerel başlangıç klasörü, yerel gizli dosyalar, silmeden önce sorma, aktarım bildirimi ve bitenleri otomatik temizleme. Pencere boyutu, panel yüksekliği ve iki panelin oranı hatırlanır.
+- **Görünüm** — açık/koyu mod masaüstünü izler, vurgu rengi masaüstünden gelir (GNOME 47+, KDE Plasma 6) veya Ayarlar'dan seçilir, yazı tipi sistemin yazı tipidir.
 - **Masaüstüne uyum** — GNOME ailesinde başlık çubuğu uygulamanın içindedir; KDE, XFCE, MATE, Cinnamon gibi ortamlarda pencere başlığını ve düğmelerini masaüstü çizer (kendi düzeni ve temasıyla).
 
 ## Gereksinimler
@@ -102,24 +104,28 @@ install -Dm644 data/com.ensignsoft.Shift.desktop ~/.local/share/applications/com
 | --- | --- |
 | `~/.config/shift/servers.json` | Kayıtlı sunucular (parolalar dahil, **düz metin**) |
 | `~/.config/shift/appearance` | Görünüm seçimi: `system`, `light` veya `dark` |
+| `~/.config/shift/settings.json` | Ayarlar sayfasındaki tercihler, pencere/panel boyutları |
 
-İndirilen dosyalar `~/İndirilenler` (XDG Downloads) klasörüne kaydedilir.
+İndirilen dosyalar yerel panelde açık olan klasöre kaydedilir.
 
 ## Proje yapısı
 
 ```
 src/
-  main.rs            pencere, kenar çubuğu, olay döngüsü, backend çağrıları
+  main.rs            pencere, kenar çubuğu, alt panel, olay döngüsü, aktarım işleri
   engine.rs          FTP/FTPS (suppaftp) ve SFTP (ssh2) bağlantıları
+  local_fs.rs        yerel klasör listeleme, çöp kutusu, klasör tarama
+  settings.rs        settings.json okuma/yazma
   models.rs          ServerProfile, Protocol, FileItem
   server_store.rs    servers.json okuma/yazma
   ui/
     theme.rs         tasarım sistemi: açık/koyu palet, bileşen stilleri
     accent.rs        masaüstü vurgu rengi (XDG portal, GIO D-Bus)
     hosts.rs         Sunucular sayfası, hızlı bağlantı, düzenleme paneli
-    explorer.rs      Dosyalar tablosu ve sağ tık menüsü
-    transfers.rs     Aktarımlar sayfası
-    log_page.rs      Günlük sayfası
+    explorer.rs      yerel/uzak dosya paneli (FilePane), sürükle-bırak, sağ tık menüsü
+    settings_page.rs Ayarlar sayfası
+    transfers.rs     Aktarımlar sekmesi
+    log_page.rs      Günlük sekmesi
     widgets.rs       ortak bileşenler (diyaloglar, bildirim, form)
     icons.rs         simge adları
 packaging/
@@ -135,7 +141,7 @@ data/
 
 ## Tasarım
 
-Yerleşim Termius'tan esinlenir (kenar çubuğu, sunucu kartları, sağdan açılan düzenleyici). Renk paleti ve köşe yuvarlaklıkları quick-send'in `QsPalette`'inden, kart ve durum göstergeleri Kota'dan gelir. Tüm renkler `src/ui/theme.rs` içinde tek yerde tanımlıdır.
+Yerleşim Termius'tan esinlenir (kenar çubuğu, sunucu kartları, sağdan açılan düzenleyici); dosya ekranı klasik yerel/uzak iki panel düzenini kullanır. Renk paleti ve köşe yuvarlaklıkları quick-send'in `QsPalette`'inden, kart ve durum göstergeleri Kota'dan gelir. Tüm renkler `src/ui/theme.rs` içinde tek yerde tanımlıdır.
 
 ## Geliştirici araçları
 
@@ -146,18 +152,24 @@ Arayüzü masaüstü olmadan kontrol etmek için ortam değişkenleri:
 | `SHIFT_CSD=1` / `0` | Başlık çubuğunu uygulama mı, masaüstü mü çizsin (varsayılan: masaüstüne göre) |
 | `SHIFT_SNAPSHOT=/yol.png` | Pencereyi (ve açık diyalogları) PNG olarak kaydedip çıkar |
 | `SHIFT_SNAPSHOT_DELAY=ms` | Görüntü almadan önce bekleme (varsayılan 1500) |
-| `SHIFT_ACTION=site-manager` | Açılışta bir eylem çalıştır (`site-manager`, `toggle-log`, `about`) |
+| `SHIFT_ACTION=site-manager` | Açılışta bir eylem çalıştır (`site-manager`, `show-files`, `show-settings`, `toggle-log`, `show-transfers`, `toggle-panel`, `about`) |
 | `SHIFT_AUTOCONNECT=0` | Açılışta N'inci kayıtlı sunucuya bağlan |
 | `SHIFT_DUMP_TREE=1` | Bileşen ağacını boyutlarıyla stderr'e yaz |
+| `SHIFT_DEBUG_UPLOAD=/yerel/yol` | Bağlanınca bu dosya/klasörü uzak dizine yükle (sürükle-bırakla aynı yol) |
+| `SHIFT_DEBUG_DOWNLOAD=ad` | Bağlanınca uzak dizindeki bu öğeyi yerel klasöre indir |
+
+`SHIFT_SNAPSHOT` verildiğinde uygulama ayrı bir süreç olarak açılır, çalışan Shift'e devretmez.
 
 Gerçek sunucu verilerine dokunmadan denemek için: `XDG_CONFIG_HOME=/tmp/shift-test ./target/release/shift`
 
-Test: `cargo test parses_quick_connect_targets`
+Test: `cargo test`
 
 ## Bilinen eksikler
 
 - Parolalar `servers.json` içinde (`0600` izinleriyle) düz metin olarak saklanıyor (sistem anahtarlığı henüz kullanılmıyor).
-- Aktarımlar tek oturum bağlantısı üzerinden sırayla yapılıyor.
+- Aktarımlar tek oturum bağlantısı üzerinden sırayla yapılıyor; uzun bir aktarım sürerken uzak panelde gezinme aktarım bitince yanıt verir.
+- Uzak panelden masaüstündeki dosya yöneticisine sürükleyip bırakma yok (yerel panele bırakın).
+- Pencere köşe yarıçapı yalnızca başlık çubuğunu Shift çizdiğinde uygulanır.
 - Arayüz yalnızca Türkçe.
 
 ## Lisans
