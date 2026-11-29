@@ -14,11 +14,13 @@ pub struct ExplorerView {
     pub btn_back: gtk4::Button,
     pub btn_forward: gtk4::Button,
     pub btn_up: gtk4::Button,
+    pub btn_hidden: gtk4::ToggleButton,
     pub current_path: Rc<RefCell<String>>,
     pub history_back: Rc<RefCell<Vec<String>>>,
     pub history_forward: Rc<RefCell<Vec<String>>>,
     pub raw_items: Rc<RefCell<Vec<FileItem>>>,
     pub show_hidden: Rc<RefCell<bool>>,
+    on_navigate: Rc<dyn Fn(String)>,
 }
 
 fn get_file_icon(name: &str) -> &'static str {
@@ -31,6 +33,17 @@ fn get_file_icon(name: &str) -> &'static str {
         crate::ui::icons::pick(crate::ui::icons::IMAGE)
     } else {
         crate::ui::icons::pick(crate::ui::icons::FILE)
+    }
+}
+
+fn parent_remote_path(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return "/".to_string();
+    }
+    match trimmed.rfind('/') {
+        Some(0) | None => "/".to_string(),
+        Some(idx) => trimmed[..idx].to_string(),
     }
 }
 
@@ -51,6 +64,7 @@ impl ExplorerView {
         FDelete: Fn(String, bool) + 'static + Clone,
         FRename: Fn(String, String) + 'static + Clone,
     {
+        let on_navigate_rc: Rc<dyn Fn(String)> = Rc::new(on_navigate.clone());
         let container = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
         let current_path = Rc::new(RefCell::new("/".to_string()));
         let history_back: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
@@ -78,7 +92,7 @@ impl ExplorerView {
 
         let btn_up = gtk4::Button::from_icon_name(crate::ui::icons::pick(crate::ui::icons::UP));
         btn_up.add_css_class("flat");
-        btn_up.set_tooltip_text(Some("Üst Dizine Git"));
+        btn_up.set_tooltip_text(Some("Üst Dizine Git (Alt+Yukarı)"));
         btn_up.set_sensitive(false);
         action_bar.append(&btn_up);
 
@@ -111,7 +125,7 @@ impl ExplorerView {
         // Refresh Button
         let btn_refresh = gtk4::Button::from_icon_name(crate::ui::icons::pick(crate::ui::icons::REFRESH));
         btn_refresh.add_css_class("flat");
-        btn_refresh.set_tooltip_text(Some("Dizini Yenile"));
+        btn_refresh.set_tooltip_text(Some("Dizini Yenile (F5)"));
         let on_nav_ref = on_navigate.clone();
         let cur_p_ref = Rc::clone(&current_path);
         btn_refresh.connect_clicked(move |_| {
@@ -119,10 +133,10 @@ impl ExplorerView {
         });
         action_bar.append(&btn_refresh);
 
-        // Search Entry: 155px width
+        // Search Entry
         let search_entry = gtk4::SearchEntry::builder()
-            .placeholder_text("Bu klasörde ara")
-            .width_request(180)
+            .placeholder_text("Bu klasörde ara (Ctrl+F)")
+            .width_request(190)
             .build();
         action_bar.append(&search_entry);
 
@@ -157,7 +171,7 @@ impl ExplorerView {
             .css_classes(["data-table"])
             .build();
 
-        // Col 1: Name with Lucide Icon
+        // Col 1: Name
         let col_name = gtk4::TreeViewColumn::builder()
             .title("Dosya Adı")
             .expand(true)
@@ -237,10 +251,7 @@ impl ExplorerView {
         btn_up.connect_clicked(move |_| {
             let cur = cur_p_u.borrow().clone();
             if cur != "/" && !cur.is_empty() {
-                let parent = std::path::Path::new(&cur)
-                    .parent()
-                    .map(|p| p.to_string_lossy().to_string())
-                    .unwrap_or_else(|| "/".into());
+                let parent = parent_remote_path(&cur);
                 h_back_u.borrow_mut().push(cur);
                 h_fwd_u.borrow_mut().clear();
                 *cur_p_u.borrow_mut() = parent.clone();
@@ -264,10 +275,7 @@ impl ExplorerView {
                 let raw_size: u64 = ls_clone.get(&iter, 7);
 
                 if name == ".." {
-                    let parent = std::path::Path::new(&*cur_p_act.borrow())
-                        .parent()
-                        .map(|p| p.to_string_lossy().to_string())
-                        .unwrap_or_else(|| "/".into());
+                    let parent = parent_remote_path(&cur_p_act.borrow());
                     h_back_act.borrow_mut().push(cur_p_act.borrow().clone());
                     h_fwd_act.borrow_mut().clear();
                     *cur_p_act.borrow_mut() = parent.clone();
@@ -290,7 +298,7 @@ impl ExplorerView {
             }
         });
 
-        // Right-Click Context Menu (Arrow-free, left-aligned with Lucide icons)
+        // Right-Click Context Menu
         let gesture_click = gtk4::GestureClick::builder()
             .button(3)
             .build();
@@ -298,6 +306,8 @@ impl ExplorerView {
         let ls_ctx = list_store.clone();
         let tv_ctx = tree_view.clone();
         let cur_p_ctx = Rc::clone(&current_path);
+        let h_back_ctx = Rc::clone(&history_back);
+        let h_fwd_ctx = Rc::clone(&history_forward);
         let on_nav_ctx = on_navigate.clone();
         let on_up_ctx = on_upload.clone();
         let on_dl_ctx = on_download.clone();
@@ -363,14 +373,18 @@ impl ExplorerView {
 
             if let Some((name, is_dir, full_path, raw_size)) = row_info {
                 if is_dir {
-                    // Open Folder
                     let on_nav_c = on_nav_ctx.clone();
                     let fp_c = full_path.clone();
+                    let cur_c = Rc::clone(&cur_p_ctx);
+                    let hb_c = Rc::clone(&h_back_ctx);
+                    let hf_c = Rc::clone(&h_fwd_ctx);
                     add_menu_item(&menu_box, &popover, "Klasörü Aç", crate::ui::icons::pick(crate::ui::icons::FOLDER_OPEN), false, Box::new(move || {
+                        hb_c.borrow_mut().push(cur_c.borrow().clone());
+                        hf_c.borrow_mut().clear();
+                        *cur_c.borrow_mut() = fp_c.clone();
                         on_nav_c(fp_c.clone());
                     }));
                 } else {
-                    // Download File
                     let on_dl_c = on_dl_ctx.clone();
                     let file_it = FileItem {
                         name: name.clone(),
@@ -385,21 +399,18 @@ impl ExplorerView {
                     }));
                 }
 
-                // Rename
                 let on_ren_c = on_ren_ctx.clone();
                 let fp_ren = full_path.clone();
                 add_menu_item(&menu_box, &popover, "Yeniden Adlandır", crate::ui::icons::pick(crate::ui::icons::RENAME), false, Box::new(move || {
                     on_ren_c(fp_ren.clone(), String::new());
                 }));
 
-                // Refresh
                 let on_nav_ref2 = on_nav_ctx.clone();
                 let cur_p2 = cur_p_ctx.borrow().clone();
                 add_menu_item(&menu_box, &popover, "Dizini Yenile", crate::ui::icons::pick(crate::ui::icons::REFRESH), false, Box::new(move || {
                     on_nav_ref2(cur_p2.clone());
                 }));
 
-                // New Folder
                 let on_nf_c2 = on_nf_ctx.clone();
                 let cur_p3 = cur_p_ctx.borrow().clone();
                 add_menu_item(&menu_box, &popover, "Yeni Klasör Oluştur", crate::ui::icons::pick(crate::ui::icons::FOLDER_NEW), false, Box::new(move || {
@@ -408,14 +419,12 @@ impl ExplorerView {
 
                 menu_box.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
 
-                // Delete
                 let on_del_c = on_del_ctx.clone();
                 let fp_del = full_path.clone();
                 add_menu_item(&menu_box, &popover, "Sil", crate::ui::icons::pick(crate::ui::icons::DELETE), true, Box::new(move || {
                     on_del_c(fp_del.clone(), is_dir);
                 }));
             } else {
-                // Background empty space click
                 let on_up_c3 = on_up_ctx.clone();
                 let cur_p_up_bg = cur_p_ctx.borrow().clone();
                 add_menu_item(&menu_box, &popover, "Dosya Yükle", crate::ui::icons::pick(crate::ui::icons::UPLOAD), false, Box::new(move || {
@@ -440,6 +449,55 @@ impl ExplorerView {
         });
         tree_view.add_controller(gesture_click);
 
+        // Keyboard shortcuts on the explorer container
+        let key_ctrl = gtk4::EventControllerKey::new();
+        let search_k = search_entry.clone();
+        let on_nav_k = on_navigate.clone();
+        let cur_p_k = Rc::clone(&current_path);
+        let h_back_k = Rc::clone(&history_back);
+        let h_fwd_k = Rc::clone(&history_forward);
+        let tv_k = tree_view.clone();
+        let ls_k = list_store.clone();
+        let on_del_k = on_delete.clone();
+        key_ctrl.connect_key_pressed(move |_, key, _, mods| {
+            let ctrl = mods.contains(gtk4::gdk::ModifierType::CONTROL_MASK);
+            let alt = mods.contains(gtk4::gdk::ModifierType::ALT_MASK);
+            if key == gtk4::gdk::Key::F5 || (ctrl && key == gtk4::gdk::Key::r) {
+                on_nav_k(cur_p_k.borrow().clone());
+                return glib::Propagation::Stop;
+            }
+            if ctrl && key == gtk4::gdk::Key::f {
+                search_k.grab_focus();
+                return glib::Propagation::Stop;
+            }
+            if (alt && key == gtk4::gdk::Key::Up)
+                || (key == gtk4::gdk::Key::BackSpace && !search_k.has_focus())
+            {
+                let cur = cur_p_k.borrow().clone();
+                if cur != "/" && !cur.is_empty() {
+                    let parent = parent_remote_path(&cur);
+                    h_back_k.borrow_mut().push(cur);
+                    h_fwd_k.borrow_mut().clear();
+                    *cur_p_k.borrow_mut() = parent.clone();
+                    on_nav_k(parent);
+                }
+                return glib::Propagation::Stop;
+            }
+            if key == gtk4::gdk::Key::Delete && tv_k.has_focus() {
+                if let Some((model, iter)) = tv_k.selection().selected() {
+                    let name: String = model.get(&iter, 0);
+                    let is_dir: bool = ls_k.get(&iter, 5);
+                    let full_path: String = ls_k.get(&iter, 6);
+                    if name != ".." {
+                        on_del_k(full_path, is_dir);
+                        return glib::Propagation::Stop;
+                    }
+                }
+            }
+            glib::Propagation::Proceed
+        });
+        container.add_controller(key_ctrl);
+
         let scrolled = gtk4::ScrolledWindow::builder()
             .vexpand(true)
             .hexpand(true)
@@ -457,11 +515,13 @@ impl ExplorerView {
             btn_back,
             btn_forward,
             btn_up,
+            btn_hidden: btn_hidden.clone(),
             current_path,
             history_back,
             history_forward,
             raw_items,
             show_hidden: Rc::clone(&show_hidden),
+            on_navigate: on_navigate_rc,
         };
 
         // Wire search filter
@@ -500,12 +560,24 @@ impl ExplorerView {
             btn_back: self.btn_back.clone(),
             btn_forward: self.btn_forward.clone(),
             btn_up: self.btn_up.clone(),
+            btn_hidden: self.btn_hidden.clone(),
             current_path: Rc::clone(&self.current_path),
             history_back: Rc::clone(&self.history_back),
             history_forward: Rc::clone(&self.history_forward),
             raw_items: Rc::clone(&self.raw_items),
             show_hidden: Rc::clone(&self.show_hidden),
+            on_navigate: Rc::clone(&self.on_navigate),
         }
+    }
+
+    pub fn set_show_hidden(&self, active: bool) {
+        self.btn_hidden.set_active(active);
+    }
+
+    pub fn reset_history(&self) {
+        self.history_back.borrow_mut().clear();
+        self.history_forward.borrow_mut().clear();
+        self.search_entry.set_text("");
     }
 
     pub fn set_items(&self, path: &str, items: Vec<FileItem>) {
@@ -523,10 +595,7 @@ impl ExplorerView {
         let cur = self.current_path.borrow().clone();
 
         if cur != "/" && !cur.is_empty() {
-            let parent = std::path::Path::new(&cur)
-                .parent()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_else(|| "/".into());
+            let parent = parent_remote_path(&cur);
             self.list_store.insert_with_values(
                 None,
                 &[
@@ -594,26 +663,63 @@ impl ExplorerView {
             self.path_box.remove(&child);
         }
 
+        let clean = path.trim_matches('/');
         let btn_root = gtk4::Button::builder()
             .tooltip_text("Sunucu kökü")
             .css_classes(["flat"])
             .build();
         btn_root.set_child(Some(&crate::ui::widgets::icon_label(crate::ui::icons::SERVER, "/")));
+        if !clean.is_empty() {
+            let cur_p = Rc::clone(&self.current_path);
+            let h_back = Rc::clone(&self.history_back);
+            let h_fwd = Rc::clone(&self.history_forward);
+            let on_nav = Rc::clone(&self.on_navigate);
+            btn_root.connect_clicked(move |_| {
+                let prev = cur_p.borrow().clone();
+                if prev != "/" {
+                    h_back.borrow_mut().push(prev);
+                    h_fwd.borrow_mut().clear();
+                    *cur_p.borrow_mut() = "/".to_string();
+                    on_nav("/".to_string());
+                }
+            });
+        }
         self.path_box.append(&btn_root);
 
-        let clean = path.trim_matches('/');
         if clean.is_empty() {
             return;
         }
 
         let parts: Vec<&str> = clean.split('/').collect();
-        for p in parts {
+        let mut acc = String::new();
+        for (idx, p) in parts.iter().enumerate() {
+            acc.push('/');
+            acc.push_str(p);
+
             let sep = gtk4::Image::from_icon_name(crate::ui::icons::pick(crate::ui::icons::SEPARATOR));
             sep.set_pixel_size(12);
             sep.add_css_class("dim-label");
             self.path_box.append(&sep);
 
-            let btn_seg = gtk4::Button::builder().label(p).css_classes(["flat"]).build();
+            let btn_seg = gtk4::Button::builder().label(*p).css_classes(["flat"]).build();
+            if idx + 1 == parts.len() {
+                btn_seg.add_css_class("heading");
+            } else {
+                let target = acc.clone();
+                let cur_p = Rc::clone(&self.current_path);
+                let h_back = Rc::clone(&self.history_back);
+                let h_fwd = Rc::clone(&self.history_forward);
+                let on_nav = Rc::clone(&self.on_navigate);
+                btn_seg.connect_clicked(move |_| {
+                    let prev = cur_p.borrow().clone();
+                    if prev != target {
+                        h_back.borrow_mut().push(prev);
+                        h_fwd.borrow_mut().clear();
+                        *cur_p.borrow_mut() = target.clone();
+                        on_nav(target.clone());
+                    }
+                });
+            }
             self.path_box.append(&btn_seg);
         }
     }

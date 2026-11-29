@@ -3,10 +3,11 @@ mod server_store;
 mod engine;
 mod ui;
 
+use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use gtk4::prelude::*;
-use std::cell::RefCell;
 use ui::widgets::{self, Field, Toaster};
 use models::{FileItem, ServerProfile};
 use engine::{BackendEngine, ClientConnection};
@@ -22,18 +23,18 @@ const APP_ID: &str = "com.ensignsoft.Shift";
 // Global Async Action Messages from Worker Thread to Main UI Thread
 pub enum AppEvent {
     Log(String, String),
-    Connected(String, Vec<FileItem>),
-    DirectoryListed(String, Vec<FileItem>),
+    Connected(u64, String, String, Vec<FileItem>),
+    DirectoryListed(u64, String, Vec<FileItem>),
     Toast(String),
     Error(String),
     /// id, file name, is_upload, state
     Transfer(u64, String, bool, TransferState),
 }
 
-static NEXT_TRANSFER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+static NEXT_TRANSFER: AtomicU64 = AtomicU64::new(1);
 
 fn next_transfer_id() -> u64 {
-    NEXT_TRANSFER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    NEXT_TRANSFER.fetch_add(1, Ordering::Relaxed)
 }
 
 thread_local! {
@@ -109,6 +110,7 @@ fn build_ui(app: &gtk4::Application) {
         .build();
 
     let active_connection: Arc<Mutex<Option<ClientConnection>>> = Arc::new(Mutex::new(None));
+    let connection_gen = Arc::new(AtomicU64::new(0));
     let log_rev = Rc::new(LogPage::new());
     let transfers = Rc::new(TransfersPage::new());
 
@@ -117,18 +119,24 @@ fn build_ui(app: &gtk4::Application) {
 
     // Explorer View Action Handlers
     let conn_nav = Arc::clone(&active_connection);
+    let gen_nav = Arc::clone(&connection_gen);
     let tx_nav = tx.clone();
     let on_navigate = move |path: String| {
         let conn = Arc::clone(&conn_nav);
+        let gen = Arc::clone(&gen_nav);
+        let expected_gen = gen.load(Ordering::Relaxed);
         let tx = tx_nav.clone();
         std::thread::spawn(move || {
-            let mut lock = conn.lock().unwrap();
+            let mut lock = conn.lock().unwrap_or_else(|e| e.into_inner());
+            if gen.load(Ordering::Relaxed) != expected_gen {
+                return;
+            }
             if let Some(ref mut c) = *lock {
                 let _ = tx.send_blocking(AppEvent::Log("command".into(), format!("CWD {}", path)));
                 match BackendEngine::list_directory(c, &path) {
                     Ok(items) => {
                         let _ = tx.send_blocking(AppEvent::Log("response".into(), format!("226 Listing complete ({} öğe)", items.len())));
-                        let _ = tx.send_blocking(AppEvent::DirectoryListed(path, items));
+                        let _ = tx.send_blocking(AppEvent::DirectoryListed(expected_gen, path, items));
                     }
                     Err(e) => {
                         let _ = tx.send_blocking(AppEvent::Log("error".into(), e.clone()));
@@ -140,6 +148,7 @@ fn build_ui(app: &gtk4::Application) {
     };
 
     let conn_up = Arc::clone(&active_connection);
+    let gen_up = Arc::clone(&connection_gen);
     let tx_up = tx.clone();
     let win_up = window.clone();
     let on_upload = move |current_remote_dir: String| {
@@ -148,6 +157,7 @@ fn build_ui(app: &gtk4::Application) {
             .modal(true)
             .build();
         let conn = Arc::clone(&conn_up);
+        let gen = Arc::clone(&gen_up);
         let tx = tx_up.clone();
         let remote_dir = current_remote_dir.clone();
         dialog.open(Some(&win_up), gio::Cancellable::NONE, move |result| {
@@ -161,12 +171,18 @@ fn build_ui(app: &gtk4::Application) {
                     };
                     let tx = tx.clone();
                     let conn = Arc::clone(&conn);
+                    let gen = Arc::clone(&gen);
+                    let expected_gen = gen.load(Ordering::Relaxed);
                     let r_dir = remote_dir.clone();
                     let _ = tx.send_blocking(AppEvent::Log("status".into(), format!("Yükleniyor: {} -> {}", path.display(), remote_file_path)));
                     let tid = next_transfer_id();
                     let _ = tx.send_blocking(AppEvent::Transfer(tid, file_name.clone(), true, TransferState::Running));
                     std::thread::spawn(move || {
-                        let mut lock = conn.lock().unwrap();
+                        let mut lock = conn.lock().unwrap_or_else(|e| e.into_inner());
+                        if gen.load(Ordering::Relaxed) != expected_gen {
+                            let _ = tx.send_blocking(AppEvent::Transfer(tid, file_name, true, TransferState::Failed("Bağlantı kapatıldı".into())));
+                            return;
+                        }
                         if let Some(ref mut c) = *lock {
                             match BackendEngine::upload_file(c, &path, &remote_file_path) {
                                 Ok(()) => {
@@ -174,7 +190,7 @@ fn build_ui(app: &gtk4::Application) {
                                     let _ = tx.send_blocking(AppEvent::Log("response".into(), format!("226 Yükleme tamamlandı: {}", file_name)));
                                     let _ = tx.send_blocking(AppEvent::Toast(format!("Yüklendi: {}", file_name)));
                                     if let Ok(items) = BackendEngine::list_directory(c, &r_dir) {
-                                        let _ = tx.send_blocking(AppEvent::DirectoryListed(r_dir, items));
+                                        let _ = tx.send_blocking(AppEvent::DirectoryListed(expected_gen, r_dir, items));
                                     }
                                 }
                                 Err(e) => {
@@ -191,6 +207,7 @@ fn build_ui(app: &gtk4::Application) {
     };
 
     let conn_dl = Arc::clone(&active_connection);
+    let gen_dl = Arc::clone(&connection_gen);
     let tx_dl = tx.clone();
     let on_download = move |item: FileItem| {
         let download_dir = dirs::download_dir().unwrap_or_else(|| {
@@ -202,6 +219,8 @@ fn build_ui(app: &gtk4::Application) {
         let local_path = download_dir.join(&item.name);
         let tx = tx_dl.clone();
         let conn = Arc::clone(&conn_dl);
+        let gen = Arc::clone(&gen_dl);
+        let expected_gen = gen.load(Ordering::Relaxed);
         let item_name = item.name.clone();
         let item_path = item.path.clone();
         let local_disp = local_path.display().to_string();
@@ -211,7 +230,11 @@ fn build_ui(app: &gtk4::Application) {
         let _ = tx.send_blocking(AppEvent::Transfer(tid, item_name.clone(), false, TransferState::Running));
 
         std::thread::spawn(move || {
-            let mut lock = conn.lock().unwrap();
+            let mut lock = conn.lock().unwrap_or_else(|e| e.into_inner());
+            if gen.load(Ordering::Relaxed) != expected_gen {
+                let _ = tx.send_blocking(AppEvent::Transfer(tid, item_name, false, TransferState::Failed("Bağlantı kapatıldı".into())));
+                return;
+            }
             if let Some(ref mut c) = *lock {
                 match BackendEngine::download_file(c, &item_path, &local_path) {
                     Ok(()) => {
@@ -230,46 +253,52 @@ fn build_ui(app: &gtk4::Application) {
     };
 
     let conn_nf = Arc::clone(&active_connection);
+    let gen_nf = Arc::clone(&connection_gen);
     let tx_nf = tx.clone();
     let win_nf = window.clone();
     let on_new_folder = move |parent_dir: String| {
         let conn = Arc::clone(&conn_nf);
+        let gen = Arc::clone(&gen_nf);
+        let expected_gen = gen.load(Ordering::Relaxed);
         let tx = tx_nf.clone();
         let parent = parent_dir.clone();
 
         widgets::form_dialog(Some(win_nf.upcast_ref()), "Yeni Klasör", Some("Oluşturulacak klasörün adını girin."),
             vec![Field::Text("Klasör adı", "Yeni Klasör".into())], "_Oluştur", move |vals| {
-            {
-                let name = vals[0].trim().to_string();
-                if name.is_empty() { return; }
-                let conn = Arc::clone(&conn);
-                let tx = tx.clone();
-                let parent = parent.clone();
+            let name = vals[0].trim().to_string();
+            if name.is_empty() { return; }
+            let conn = Arc::clone(&conn);
+            let gen = Arc::clone(&gen);
+            let tx = tx.clone();
+            let parent = parent.clone();
 
-                let _ = tx.send_blocking(AppEvent::Log("command".into(), format!("MKD {}", name)));
-                std::thread::spawn(move || {
-                    let mut lock = conn.lock().unwrap();
-                    if let Some(ref mut c) = *lock {
-                        match BackendEngine::create_directory(c, &parent, &name) {
-                            Ok(()) => {
-                                let _ = tx.send_blocking(AppEvent::Log("response".into(), format!("257 \"{}\" oluşturuldu.", name)));
-                                let _ = tx.send_blocking(AppEvent::Toast(format!("Klasör oluşturuldu: {}", name)));
-                                if let Ok(items) = BackendEngine::list_directory(c, &parent) {
-                                    let _ = tx.send_blocking(AppEvent::DirectoryListed(parent, items));
-                                }
-                            }
-                            Err(e) => {
-                                let _ = tx.send_blocking(AppEvent::Log("error".into(), e.clone()));
-                                let _ = tx.send_blocking(AppEvent::Error(e));
+            let _ = tx.send_blocking(AppEvent::Log("command".into(), format!("MKD {}", name)));
+            std::thread::spawn(move || {
+                let mut lock = conn.lock().unwrap_or_else(|e| e.into_inner());
+                if gen.load(Ordering::Relaxed) != expected_gen {
+                    return;
+                }
+                if let Some(ref mut c) = *lock {
+                    match BackendEngine::create_directory(c, &parent, &name) {
+                        Ok(()) => {
+                            let _ = tx.send_blocking(AppEvent::Log("response".into(), format!("257 \"{}\" oluşturuldu.", name)));
+                            let _ = tx.send_blocking(AppEvent::Toast(format!("Klasör oluşturuldu: {}", name)));
+                            if let Ok(items) = BackendEngine::list_directory(c, &parent) {
+                                let _ = tx.send_blocking(AppEvent::DirectoryListed(expected_gen, parent, items));
                             }
                         }
+                        Err(e) => {
+                            let _ = tx.send_blocking(AppEvent::Log("error".into(), e.clone()));
+                            let _ = tx.send_blocking(AppEvent::Error(e));
+                        }
                     }
-                });
-            }
+                }
+            });
         });
     };
 
     let conn_del = Arc::clone(&active_connection);
+    let gen_del = Arc::clone(&connection_gen);
     let tx_del = tx.clone();
     let win_del = window.clone();
     let on_delete = move |full_path: String, is_dir: bool| {
@@ -283,43 +312,48 @@ fn build_ui(app: &gtk4::Application) {
             .unwrap_or_else(|| "/".into());
 
         let conn = Arc::clone(&conn_del);
+        let gen = Arc::clone(&gen_del);
+        let expected_gen = gen.load(Ordering::Relaxed);
         let tx = tx_del.clone();
         let path = full_path.clone();
         let name = item_name.clone();
         let parent = parent_dir.clone();
 
         widgets::confirm(&win_del, "Öğe silinsin mi?", &format!("'{}' kalıcı olarak silinecek.", item_name), "Sil", move || {
-            {
-                let conn = Arc::clone(&conn);
-                let tx = tx.clone();
-                let path = path.clone();
-                let name = name.clone();
-                let parent = parent.clone();
+            let conn = Arc::clone(&conn);
+            let gen = Arc::clone(&gen);
+            let tx = tx.clone();
+            let path = path.clone();
+            let name = name.clone();
+            let parent = parent.clone();
 
-                let _ = tx.send_blocking(AppEvent::Log("command".into(), format!("DELE {}", path)));
-                std::thread::spawn(move || {
-                    let mut lock = conn.lock().unwrap();
-                    if let Some(ref mut c) = *lock {
-                        match BackendEngine::delete_item(c, &path, is_dir) {
-                            Ok(()) => {
-                                let _ = tx.send_blocking(AppEvent::Log("response".into(), format!("250 \"{}\" silindi.", name)));
-                                let _ = tx.send_blocking(AppEvent::Toast(format!("Silindi: {}", name)));
-                                if let Ok(items) = BackendEngine::list_directory(c, &parent) {
-                                    let _ = tx.send_blocking(AppEvent::DirectoryListed(parent, items));
-                                }
-                            }
-                            Err(e) => {
-                                let _ = tx.send_blocking(AppEvent::Log("error".into(), e.clone()));
-                                let _ = tx.send_blocking(AppEvent::Error(e));
+            let _ = tx.send_blocking(AppEvent::Log("command".into(), format!("DELE {}", path)));
+            std::thread::spawn(move || {
+                let mut lock = conn.lock().unwrap_or_else(|e| e.into_inner());
+                if gen.load(Ordering::Relaxed) != expected_gen {
+                    return;
+                }
+                if let Some(ref mut c) = *lock {
+                    match BackendEngine::delete_item(c, &path, is_dir) {
+                        Ok(()) => {
+                            let _ = tx.send_blocking(AppEvent::Log("response".into(), format!("250 \"{}\" silindi.", name)));
+                            let _ = tx.send_blocking(AppEvent::Toast(format!("Silindi: {}", name)));
+                            if let Ok(items) = BackendEngine::list_directory(c, &parent) {
+                                let _ = tx.send_blocking(AppEvent::DirectoryListed(expected_gen, parent, items));
                             }
                         }
+                        Err(e) => {
+                            let _ = tx.send_blocking(AppEvent::Log("error".into(), e.clone()));
+                            let _ = tx.send_blocking(AppEvent::Error(e));
+                        }
                     }
-                });
-            }
+                }
+            });
         });
     };
 
     let conn_ren = Arc::clone(&active_connection);
+    let gen_ren = Arc::clone(&connection_gen);
     let tx_ren = tx.clone();
     let win_ren = window.clone();
     let on_rename = move |old_path: String, _new_path: String| {
@@ -333,6 +367,8 @@ fn build_ui(app: &gtk4::Application) {
             .unwrap_or_else(|| "/".into());
 
         let conn = Arc::clone(&conn_ren);
+        let gen = Arc::clone(&gen_ren);
+        let expected_gen = gen.load(Ordering::Relaxed);
         let tx = tx_ren.clone();
         let parent = parent_dir.clone();
         let old_path = old_path.clone();
@@ -340,40 +376,42 @@ fn build_ui(app: &gtk4::Application) {
         let old_name_init = old_name.clone();
         widgets::form_dialog(Some(win_ren.upcast_ref()), "Yeniden Adlandır", None,
             vec![Field::Text("Yeni ad", old_name_init)], "_Yeniden Adlandır", move |vals| {
-            {
-                let new_name = vals[0].trim().to_string();
-                if new_name.is_empty() || new_name == old_name { return; }
-                let new_full_path = if parent == "/" {
-                    format!("/{}", new_name)
-                } else {
-                    format!("{}/{}", parent.trim_end_matches('/'), new_name)
-                };
+            let new_name = vals[0].trim().to_string();
+            if new_name.is_empty() || new_name == old_name { return; }
+            let new_full_path = if parent == "/" {
+                format!("/{}", new_name)
+            } else {
+                format!("{}/{}", parent.trim_end_matches('/'), new_name)
+            };
 
-                let conn = Arc::clone(&conn);
-                let tx = tx.clone();
-                let parent = parent.clone();
-                let old_path = old_path.clone();
+            let conn = Arc::clone(&conn);
+            let gen = Arc::clone(&gen);
+            let tx = tx.clone();
+            let parent = parent.clone();
+            let old_path = old_path.clone();
 
-                let _ = tx.send_blocking(AppEvent::Log("command".into(), format!("RNFR {} -> RNTO {}", old_path, new_full_path)));
-                std::thread::spawn(move || {
-                    let mut lock = conn.lock().unwrap();
-                    if let Some(ref mut c) = *lock {
-                        match BackendEngine::rename_item(c, &old_path, &new_full_path) {
-                            Ok(()) => {
-                                let _ = tx.send_blocking(AppEvent::Log("response".into(), format!("250 Yeniden adlandırıldı: {}", new_name)));
-                                let _ = tx.send_blocking(AppEvent::Toast(format!("Yeniden adlandırıldı: {}", new_name)));
-                                if let Ok(items) = BackendEngine::list_directory(c, &parent) {
-                                    let _ = tx.send_blocking(AppEvent::DirectoryListed(parent, items));
-                                }
-                            }
-                            Err(e) => {
-                                let _ = tx.send_blocking(AppEvent::Log("error".into(), e.clone()));
-                                let _ = tx.send_blocking(AppEvent::Error(e));
+            let _ = tx.send_blocking(AppEvent::Log("command".into(), format!("RNFR {} -> RNTO {}", old_path, new_full_path)));
+            std::thread::spawn(move || {
+                let mut lock = conn.lock().unwrap_or_else(|e| e.into_inner());
+                if gen.load(Ordering::Relaxed) != expected_gen {
+                    return;
+                }
+                if let Some(ref mut c) = *lock {
+                    match BackendEngine::rename_item(c, &old_path, &new_full_path) {
+                        Ok(()) => {
+                            let _ = tx.send_blocking(AppEvent::Log("response".into(), format!("250 Yeniden adlandırıldı: {}", new_name)));
+                            let _ = tx.send_blocking(AppEvent::Toast(format!("Yeniden adlandırıldı: {}", new_name)));
+                            if let Ok(items) = BackendEngine::list_directory(c, &parent) {
+                                let _ = tx.send_blocking(AppEvent::DirectoryListed(expected_gen, parent, items));
                             }
                         }
+                        Err(e) => {
+                            let _ = tx.send_blocking(AppEvent::Log("error".into(), e.clone()));
+                            let _ = tx.send_blocking(AppEvent::Error(e));
+                        }
                     }
-                });
-            }
+                }
+            });
         });
     };
 
@@ -386,14 +424,15 @@ fn build_ui(app: &gtk4::Application) {
         on_rename,
     ));
 
-
-
-    // Global Connect Logic (Shared by Onboarding and Site Manager)
+    // Global Connect Logic
     let do_connect = {
         let conn_shared = Arc::clone(&active_connection);
+        let gen_shared = Arc::clone(&connection_gen);
         let tx = tx.clone();
         move |srv: ServerProfile| {
             let conn_shared = Arc::clone(&conn_shared);
+            let gen_shared = Arc::clone(&gen_shared);
+            let my_gen = gen_shared.fetch_add(1, Ordering::Relaxed) + 1;
             let tx = tx.clone();
 
             let _ = tx.send_blocking(AppEvent::Log(
@@ -411,17 +450,35 @@ fn build_ui(app: &gtk4::Application) {
                 let pass = srv.password.as_deref().unwrap_or("");
                 match BackendEngine::connect(srv.proto, &srv.host, srv.port, &srv.user, pass) {
                     Ok(mut conn) => {
+                        if gen_shared.load(Ordering::Relaxed) != my_gen {
+                            return;
+                        }
                         let _ = tx.send_blocking(AppEvent::Log("response".into(), "230 Giriş başarılı.".into()));
-                        let start_dir = srv.default_remote_dir.as_deref().unwrap_or("/");
-                        let start_dir = if start_dir.is_empty() { "/" } else { start_dir };
-                        let items = BackendEngine::list_directory(&mut conn, start_dir).unwrap_or_default();
-                        *conn_shared.lock().unwrap() = Some(conn);
+                        let requested_dir = srv.default_remote_dir.as_deref().unwrap_or("/").trim();
+                        let requested_dir = if requested_dir.is_empty() { "/" } else { requested_dir };
+                        let (resolved_dir, items) = match BackendEngine::list_directory(&mut conn, requested_dir) {
+                            Ok(items) => (requested_dir.to_string(), items),
+                            Err(e) if requested_dir != "/" => {
+                                let _ = tx.send_blocking(AppEvent::Log("status".into(), format!("Varsayılan dizin '{}' açılamadı ({}), kök dizine düşülüyor.", requested_dir, e)));
+                                ("/".to_string(), BackendEngine::list_directory(&mut conn, "/").unwrap_or_default())
+                            }
+                            Err(_) => (requested_dir.to_string(), Vec::new()),
+                        };
+                        if gen_shared.load(Ordering::Relaxed) != my_gen {
+                            return;
+                        }
+                        *conn_shared.lock().unwrap_or_else(|e| e.into_inner()) = Some(conn);
                         let _ = tx.send_blocking(AppEvent::Connected(
+                            my_gen,
                             format!("{}@{}:{}", srv.user, srv.host, srv.port),
+                            resolved_dir,
                             items,
                         ));
                     }
                     Err(e) => {
+                        if gen_shared.load(Ordering::Relaxed) != my_gen {
+                            return;
+                        }
                         let _ = tx.send_blocking(AppEvent::Log("error".into(), e.clone()));
                         let _ = tx.send_blocking(AppEvent::Error(format!("Bağlantı Hatası: {}", e)));
                     }
@@ -551,6 +608,7 @@ fn build_ui(app: &gtk4::Application) {
     let transfers_event = Rc::clone(&transfers);
     let toast_event = toaster.clone();
     let win_event = window.clone();
+    let gen_event = Arc::clone(&connection_gen);
     let (files_server_ev, conn_title_ev, conn_dot_ev) = (files_server.clone(), conn_title.clone(), conn_dot.clone());
     let (nav_files_ev, nav_transfers_ev) = (nav_files.clone(), nav_transfers.clone());
 
@@ -558,19 +616,27 @@ fn build_ui(app: &gtk4::Application) {
         while let Ok(event) = rx.try_recv() {
             match event {
                 AppEvent::Log(lvl, msg) => log_event.append_log(&lvl, &msg),
-                AppEvent::Connected(server_str, items) => {
+                AppEvent::Connected(ev_gen, server_str, start_dir, items) => {
+                    if gen_event.load(Ordering::Relaxed) != ev_gen {
+                        continue;
+                    }
                     files_server_ev.set_label(&server_str);
                     conn_title_ev.set_label(&server_str);
                     conn_dot_ev.add_css_class("online");
                     win_event.set_title(Some(&format!("{} — Shift", server_str)));
-                    exp_event.set_items("/", items);
+                    exp_event.reset_history();
+                    exp_event.set_items(&start_dir, items);
                     nav_files_ev.set_sensitive(true);
                     nav_files_ev.set_tooltip_text(None);
                     nav_files_ev.set_active(true);
                     gtk4::prelude::GtkWindowExt::set_focus(&win_event, None::<&gtk4::Widget>);
                     toast_event.show(&format!("Bağlandı: {}", server_str));
                 }
-                AppEvent::DirectoryListed(path, items) => exp_event.set_items(&path, items),
+                AppEvent::DirectoryListed(ev_gen, path, items) => {
+                    if gen_event.load(Ordering::Relaxed) == ev_gen {
+                        exp_event.set_items(&path, items);
+                    }
+                }
                 AppEvent::Toast(msg) => toast_event.show(&msg),
                 AppEvent::Transfer(id, name, upload, state) => {
                     transfers_event.update(id, &name, upload, state);
@@ -592,13 +658,19 @@ fn build_ui(app: &gtk4::Application) {
         glib::ControlFlow::Continue
     });
 
-    // Disconnect
+    // Disconnect (non-blocking: UI responds immediately, old connection drops in background)
     let conn_disc = Arc::clone(&active_connection);
+    let gen_disc = Arc::clone(&connection_gen);
     let (win_disc, log_disc) = (window.clone(), Rc::clone(&log_rev));
     let (conn_title_d, conn_dot_d, nav_hosts_d, nav_files_d) = (conn_title.clone(), conn_dot.clone(), nav_hosts.clone(), nav_files.clone());
     let hosts_reload = Rc::clone(&hosts.reload);
     btn_disconnect.connect_clicked(move |_| {
-        *conn_disc.lock().unwrap() = None;
+        gen_disc.fetch_add(1, Ordering::Relaxed);
+        let conn_bg = Arc::clone(&conn_disc);
+        std::thread::spawn(move || {
+            let old = conn_bg.lock().unwrap_or_else(|e| e.into_inner()).take();
+            drop(old);
+        });
         conn_title_d.set_label("Bağlı değil");
         conn_dot_d.remove_css_class("online");
         win_disc.set_title(Some("Shift"));
